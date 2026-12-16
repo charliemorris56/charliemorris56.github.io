@@ -200,13 +200,35 @@ function alpineWrap(dark, width = 260) {
   }
   const sheet = alpineImages.hood;
   const half = sheet.height / 2;
+  // Both mountain illustrations share this skyline. Clip the sun to the sky
+  // so snow and rock keep their original colours on either base paint.
+  const ridge = new Path2D(
+    'M 255 -80 H 480 V 123 L 474 127 456 128 450 122 447 122 438 114 429 109 ' +
+    '426 104 417 95 405 93 399 89 396 89 390 83 378 74 369 75 360 73 354 70 ' +
+    '348 69 333 61 330 61 318 72 312 76 309 82 306 83 297 92 291 95 288 99 ' +
+    '285 99 279 104 267 106 258 105 255 107 Z',
+  );
   for (const end of [-1, 1]) {
     c.save();
-    c.translate(2300 + end * 1430, 1500);
+    // Leave room for the sun below the centre brake light on the boot.
+    c.translate(2300 + (end < 0 ? -1430 : 1620), 1500);
     c.rotate((-end * Math.PI) / 2);
-    const w = end < 0 ? 1160 : 1030;
-    const h = end < 0 ? 865 : 774;
+    const w = end < 0 ? 1160 : 980;
+    const h = end < 0 ? 865 : 615;
     c.drawImage(sheet, 0, (dark ? half : 0) + 5, sheet.width, half - 10, -w / 2, -h / 2, w, h);
+    c.save();
+    c.translate(-w / 2, -h / 2);
+    c.scale(w / 780, h / 384);
+    c.translate(0, -3);
+    c.clip(ridge);
+    // The deck UVs compress the transverse axis to 83% of its physical width.
+    const radius = end < 0 ? 194 : 153;
+    c.globalCompositeOperation = dark ? 'screen' : 'multiply';
+    c.fillStyle = red;
+    c.beginPath();
+    c.ellipse(368, 84, (radius * 0.83 * 780) / w, (radius * 384) / h, 0, 0, 2 * Math.PI);
+    c.fill();
+    c.restore();
     c.restore();
   }
   return canvas;
