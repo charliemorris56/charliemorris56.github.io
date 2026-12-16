@@ -514,59 +514,8 @@ function createBoxster(paint) {
   const pillars = [];
   const stripePillars = racingMaterial(paint, true);
   stripePillars.color.set(0x101115);
-  const sunstrip = document.createElement('canvas');
-  sunstrip.width = 2048;
-  sunstrip.height = 160;
-  const lettering = sunstrip.getContext('2d');
-  lettering.fillStyle = '#101115';
-  lettering.fillRect(0, 0, 2048, 160);
-  lettering.fillStyle = '#fafafa';
-  lettering.font = '600 98px Arial';
-  lettering.textAlign = 'center';
-  lettering.scale(2.74, 1);
-  lettering.fillText('P O R S C H E', 1024 / 2.74, 117);
-  const bannerMap = new T.CanvasTexture(sunstrip);
-  bannerMap.colorSpace = T.SRGBColorSpace;
-  const banner = patch(
-    112,
-    12,
-    (u, v) => wind(u, 0.838 + 0.155 * v).add(V(-0.003, 0.003, 0)),
-    new T.MeshBasicMaterial({ map: bannerMap, side: T.DoubleSide }),
-  );
-  banner.visible = false;
-  const decals = new T.Group();
-  car.add(decals);
-  decals.visible = false;
-  // Follow the bumper curvature so the lettering sits flush with the vinyl.
-  function sponsor(text, position) {
-    const sheet = document.createElement('canvas');
-    sheet.width = 768;
-    sheet.height = 112;
-    const c = sheet.getContext('2d');
-    c.fillStyle = '#11131a';
-    c.fillRect(0, 0, 768, 112);
-    c.strokeStyle = '#fff';
-    c.lineWidth = 5;
-    c.strokeRect(3, 3, 762, 106);
-    c.fillStyle = '#fff';
-    c.textAlign = 'center';
-    c.font = 'italic 900 81px Arial';
-    c.scale(1.47, 1);
-    c.fillText(text, 384 / 1.47, 86, 470);
-    const map = new T.CanvasTexture(sheet);
-    map.colorSpace = T.SRGBColorSpace;
-    decals.add(patch(64, 10, position, new T.MeshBasicMaterial({ map, side: T.DoubleSide })));
-  }
-  sponsor('M I C H E L I N', (u, v) => end(front, (u - 0.5) * 0.56, 0.226 - 0.18 * v, 0.005));
-  for (const s of [-1, 1]) {
-    sponsor('M I C H E L I N', (u, v) =>
-      end(rear, s * 0.509 + (0.5 - u) * 0.216, 0.654 - 0.056 * v, 0.006),
-    );
-  }
   car.userData.setRaceTrim = (enabled) => {
-    decals.visible = enabled;
     fabric.material = enabled ? stripedFabric : cloth;
-    banner.visible = enabled;
     for (const pillar of pillars) {
       pillar.userData.baseMaterial ??= pillar.material;
       pillar.material = enabled ? stripePillars : pillar.userData.baseMaterial;

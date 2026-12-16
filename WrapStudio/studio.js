@@ -380,6 +380,7 @@ function selectedDesign() {
 }
 function linkForDesign(name) {
   const url = new URL(location.href);
+  if (url.pathname.endsWith('/')) url.pathname += 'index.html';
   if (name === 'upload') url.searchParams.delete('design');
   else url.searchParams.set('design', designSlugs[name]);
   return url;
@@ -390,7 +391,7 @@ let copyTimer;
 copyButton.onclick = async () => {
   const link =
     location.protocol === 'file:'
-      ? new URL('https://charliemorris56.github.io/wrap-studio/')
+      ? new URL('https://charliemorris56.github.io/WrapStudio/index.html')
       : linkForDesign(active);
   link.searchParams.set('design', designSlugs[active]);
   try {
@@ -402,13 +403,13 @@ copyButton.onclick = async () => {
     window.prompt('Copy this design link', link.href);
   }
 };
-function design(name) {
+function design(name, updateAddress = true) {
   const url = linkForDesign(name);
   copyButton.hidden = name === 'upload';
   copyLabel.textContent = 'Copy link';
   document.querySelector('.guide').href = 'README.html' + url.search;
   // Some browsers restrict history changes on local files.
-  if (url.href !== location.href) {
+  if (updateAddress && url.href !== location.href) {
     try {
       history.replaceState(history.state, '', url);
     } catch (error) {
@@ -670,7 +671,7 @@ $('save').onclick = () => {
 window.addEventListener('load', () => {
   if (Object.values(alpineImages).every((image) => image.naturalWidth)) {
     loadDesigns();
-    design(selectedDesign());
+    design(selectedDesign(), new URL(location.href).searchParams.has('design'));
   } else {
     design('original');
     $('error').textContent = 'Alpine images could not be loaded. Reload the page to retry.';
