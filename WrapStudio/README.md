@@ -24,7 +24,7 @@ The body is a procedural approximation based on photographs and [Porsche's 2009 
 
 - `boxster.js` and `cabin.js` create the body, lights, wheels, roof and interior.
 - `art.js` lays out the built-in designs using artwork from `alpine-images.js`.
-- `red-stripe.js` draws the racing stripes directly on the body and roof.
+- `red-stripe.js` draws the racing stripes on the body and windscreen pillars. The fabric roof stays black for every design.
 - `studio.js` handles rendering, image placement, camera controls, themes and export.
 - `studio.css` defines the responsive editor and theme colours.
 

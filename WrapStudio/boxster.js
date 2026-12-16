@@ -24,7 +24,7 @@ function createBoxster(paint) {
     new T.MeshStandardMaterial({ color, metalness, roughness, side: T.DoubleSide });
   const black = material(0x08090c, 0.1, 0.54),
     rubber = material(0x121316, 0, 0.8);
-  const cloth = material(0x10131b, 0, 0.94),
+  const cloth = material(0x101010, 0, 0.94),
     trim = material(0x232730, 0.28, 0.31);
   const chrome = material(0xb9c0c8, 0.84, 0.19),
     alloy = material(0xb1b7c0, 0.65, 0.26);
@@ -508,14 +508,11 @@ function createBoxster(paint) {
       q * mix(w, edge, a ** 6),
     );
   }
-  const fabric = patch(164, 112, roof, cloth);
-  softTop.add(fabric);
-  const stripedFabric = racingMaterial(cloth, true);
+  softTop.add(patch(164, 112, roof, cloth));
   const pillars = [];
   const stripePillars = racingMaterial(paint, true);
   stripePillars.color.set(0x101115);
   car.userData.setRaceTrim = (enabled) => {
-    fabric.material = enabled ? stripedFabric : cloth;
     for (const pillar of pillars) {
       pillar.userData.baseMaterial ??= pillar.material;
       pillar.material = enabled ? stripePillars : pillar.userData.baseMaterial;

@@ -68,20 +68,11 @@ const racingGraphics = `
     return max(centre,max(panel,tail)*smoothstep(1.741,1.75,x));
   }
 
-  float roofGraphics(vec3 p) {
-    if(p.x<-.18 && p.y<1.23)return comb((p.y+.02)/.108,.42);
-    float q=p.x+.47*abs(p.z)-.33;
-    float bars=comb(q/.15,.57);
-    float fade=smoothstep(.32,.65,q);
-    bars=mix(bars,comb(q/.032,.84-.74*fade),smoothstep(.25,.26,q));
-    bars*=1.-smoothstep(.40,.68,q);
-    return max(bars,band(p.z,.032));
-  }
 `;
 
-function racingMaterial(base, roof = false) {
+function racingMaterial(base, pillar = false) {
   const mat = base.clone();
-  mat.customProgramCacheKey = () => (roof ? 'stripe-roof' : 'stripe-body');
+  mat.customProgramCacheKey = () => (pillar ? 'stripe-pillar' : 'stripe-body');
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       'varying vec3 racePosition;\n' +
@@ -89,8 +80,8 @@ function racingMaterial(base, roof = false) {
         '#include <begin_vertex>',
         '#include <begin_vertex>\nracePosition=position;',
       );
-    const pattern = roof
-      ? 'roofGraphics(racePosition)'
+    const pattern = pillar
+      ? 'comb((racePosition.y+.02)/.108,.42)'
       : 'max(doorGraphics(racePosition),max(noseGraphics(racePosition),rearGraphics(racePosition)))';
     shader.fragmentShader =
       'varying vec3 racePosition;\n' +
