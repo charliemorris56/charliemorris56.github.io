@@ -134,6 +134,8 @@ rim.position.set(2, 3, -4);
 scene.add(rim);
 
 // Keep paint islands distinct from the mirrors, arch lips and A pillars.
+const stripedPaint = racingMaterial(paint);
+stripedPaint.color = paint.color;
 const details = paint.clone(),
   panels = [];
 car.traverse((obj) => {
@@ -145,7 +147,7 @@ car.traverse((obj) => {
   }
   const pos = geo.attributes.position;
   const maps = { tile: geo.attributes.uv };
-  for (const mode of ['alpine', 'stripe', 'side', 'top']) {
+  for (const mode of ['alpine', 'side', 'top']) {
     const uv = new T.BufferAttribute(new Float32Array(pos.count * 2), 2);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
@@ -156,14 +158,14 @@ car.traverse((obj) => {
         y +
         flank * 0.83 * T.MathUtils.smoothstep(y, 0.46, 0.7) +
         (0.816 - y) * (1 - T.MathUtils.smoothstep(Math.abs(z), 0, 0.55));
-      if (mode === 'alpine' || mode === 'stripe')
+      if (mode === 'alpine')
         uv.setXY(i, 0.5 + x / 4.6, 0.5 + (Math.sign(z) * (Math.min(1.5, height) - 1.5)) / 3);
       if (mode === 'side') uv.setXY(i, z < -0.55 ? -x - 0.11 : x + 0.11, y - 0.47);
       if (mode === 'top') uv.setXY(i, z, x + 1.42);
     }
     maps[mode] = uv;
   }
-  panels.push({ geo, maps });
+  panels.push({ obj, geo, maps });
 });
 
 let currentView = 'perspective',
@@ -326,7 +328,7 @@ function finish(btn) {
   const [roughness, clearcoat] = { Gloss: [0.21, 0.62], Satin: [0.46, 0.21], Matte: [0.87, 0] }[
     btn.textContent
   ];
-  for (const mat of [paint, details]) {
+  for (const mat of [paint, details, stripedPaint]) {
     mat.roughness = roughness;
     mat.clearcoat = clearcoat;
     mat.needsUpdate = true;
@@ -345,92 +347,6 @@ function texture(image) {
   map.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return map;
 }
-function stripeWrap(width) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  const thumbnail = width === 260;
-  canvas.height = thumbnail ? 190 : Math.round((width * 3000) / 4600);
-  const ctx = canvas.getContext('2d');
-  if (thumbnail) {
-    const gloss = ctx.createLinearGradient(0, 0, width, canvas.height);
-    gloss.addColorStop(0, '#111216');
-    gloss.addColorStop(0.5, '#33353b');
-    gloss.addColorStop(1, '#08090b');
-    ctx.fillStyle = gloss;
-    ctx.fillRect(0, 0, width, canvas.height);
-    ctx.strokeStyle = '#df1428';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(-12, 120);
-    ctx.bezierCurveTo(50, 112, 140, 117, 278, 82);
-    ctx.stroke();
-    ctx.strokeStyle = '#fa4050';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-12, 130);
-    ctx.bezierCurveTo(60, 122, 154, 127, 278, 93);
-    ctx.stroke();
-    return canvas;
-  }
-  ctx.scale(width / 4600, canvas.height / 3000);
-  ctx.translate(2300, 1500);
-  for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.scale(1, side);
-    // Broad race livery chevrons sweep over the wings and door, tapering
-    // toward each wheel to follow the Boxster's side profile.
-    for (let i = 0; i < 6; i++) {
-      const x = -1430 + i * 510;
-      const top = 408 + i * 4;
-      const bottom = 1110 - i * 56;
-      ctx.beginPath();
-      ctx.moveTo(x - 128, top + 82);
-      ctx.lineTo(x - 42, top);
-      ctx.lineTo(x + 146, (top + bottom) / 2);
-      ctx.lineTo(x - 42, bottom);
-      ctx.lineTo(x - 134, bottom - 73);
-      ctx.lineTo(x + 6, (top + bottom) / 2);
-      ctx.closePath();
-      ctx.fillStyle = i % 2 ? '#e91a2d' : '#d20b20';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x - 61, top + 102);
-      ctx.lineTo(x - 15, top + 61);
-      ctx.lineTo(x + 104, (top + bottom) / 2);
-      ctx.lineTo(x - 14, bottom - 58);
-      ctx.lineTo(x - 65, bottom - 100);
-      ctx.lineTo(x + 34, (top + bottom) / 2);
-      ctx.closePath();
-      ctx.fillStyle = '#101115';
-      ctx.fill();
-    }
-    // Red rear-quarter sweep carries the motorsport colour into the bumper.
-    ctx.beginPath();
-    ctx.moveTo(1510, 710);
-    ctx.lineTo(2220, 674);
-    ctx.lineTo(2220, 1390);
-    ctx.lineTo(2020, 1350);
-    ctx.lineTo(1830, 1080);
-    ctx.closePath();
-    ctx.fillStyle = '#df1024';
-    ctx.fill();
-    // Hood stripes cross the bonnet and continue into the front fenders.
-    if (side === -1) {
-      for (const offset of [-180, 180]) {
-        ctx.beginPath();
-        ctx.moveTo(-2200, offset - 380);
-        ctx.bezierCurveTo(-1900, offset - 330, -1420, offset - 240, -1050, offset - 65);
-        ctx.lineTo(-1030, offset - 8);
-        ctx.bezierCurveTo(-1440, offset - 180, -1900, offset - 265, -2200, offset - 300);
-        ctx.closePath();
-        ctx.fillStyle = '#e51a2d';
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-  return canvas;
-}
 function disposeWrap(map) {
   if (!map) return;
   map.dispose();
@@ -440,23 +356,65 @@ let mapMode;
 function applyMap(map, mode) {
   mapMode = mode;
   projection.value =
-    mode === 'alpine'
-      ? active === 'white'
-        ? 3
-        : 4
-      : mode === 'stripe'
-        ? 5
-        : mode === 'side'
-          ? 1
-          : mode === 'top'
-            ? 2
-            : 0;
-  for (const panel of panels) panel.geo.setAttribute('uv', panel.maps[mode]);
+    mode === 'alpine' ? (active === 'white' ? 3 : 4) : mode === 'side' ? 1 : mode === 'top' ? 2 : 0;
+  for (const { obj, geo, maps } of panels) {
+    obj.material = active === 'stripe' ? stripedPaint : paint;
+    geo.setAttribute('uv', maps[mode]);
+  }
+  car.userData.setRaceTrim(active === 'stripe');
   paint.map = map;
   paint.needsUpdate = true;
   draw();
 }
+const designSlugs = {
+  original: 'original',
+  white: 'alpine-white',
+  black: 'alpine-black',
+  stripe: 'red-stripe',
+};
+function selectedDesign() {
+  const value = new URL(location.href).searchParams.get('design');
+  return (
+    Object.keys(designSlugs).find((name) => designSlugs[name] === value || name === value) || 'white'
+  );
+}
+function linkForDesign(name) {
+  const url = new URL(location.href);
+  if (name === 'upload') url.searchParams.delete('design');
+  else url.searchParams.set('design', designSlugs[name]);
+  return url;
+}
+const copyButton = $('copy-link');
+const copyLabel = copyButton.querySelector('span');
+let copyTimer;
+copyButton.onclick = async () => {
+  const link =
+    location.protocol === 'file:'
+      ? new URL('https://charliemorris56.github.io/Wrap%20Studio/')
+      : linkForDesign(active);
+  link.searchParams.set('design', designSlugs[active]);
+  try {
+    await navigator.clipboard.writeText(link.href);
+    copyLabel.textContent = 'Copied';
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => (copyLabel.textContent = 'Copy link'), 1800);
+  } catch {
+    window.prompt('Copy this design link', link.href);
+  }
+};
 function design(name) {
+  const url = linkForDesign(name);
+  copyButton.hidden = name === 'upload';
+  copyLabel.textContent = 'Copy link';
+  document.querySelector('.guide').href = 'README.html' + url.search;
+  // Some browsers restrict history changes on local files.
+  if (url.href !== location.href) {
+    try {
+      history.replaceState(history.state, '', url);
+    } catch (error) {
+      if (location.protocol !== 'file:') throw error;
+    }
+  }
   active = name;
   mark('#library button', document.querySelector('[data-wrap="' + name + '"]'));
   $('custom').hidden = !custom;
@@ -470,18 +428,16 @@ function design(name) {
   if (name === 'upload') {
     colour(custom.base);
     updateTexture();
-  } else if (name === 'original') {
+  } else if (name === 'original' || name === 'stripe') {
     colour(palette[0]);
     applyMap(null, 'tile');
   } else {
     colour(name === 'white' ? '#f4f4f6' : '#050505');
     if (!art) {
-      art = texture(
-        name === 'stripe' ? stripeWrap(textureLimit) : alpineWrap(name === 'black', textureLimit),
-      );
+      art = texture(alpineWrap(name === 'black', textureLimit));
       art.userData.design = name;
     }
-    applyMap(art, name === 'stripe' ? 'stripe' : 'alpine');
+    applyMap(art, 'alpine');
   }
 }
 function loadDesigns() {
@@ -489,7 +445,7 @@ function loadDesigns() {
     const name = btn.dataset.wrap;
     btn.onclick = () => design(name);
     if (name === 'original') continue;
-    const preview = name === 'stripe' ? stripeWrap(260) : alpineWrap(name === 'black');
+    const preview = name === 'stripe' ? stripePreview() : alpineWrap(name === 'black');
     btn.firstChild.style.background = 'center / cover url(' + preview.toDataURL() + ')';
   }
 }
@@ -520,12 +476,6 @@ paint.onBeforeCompile = (shader) => {
           vec3 localMean=texture2D(map,vMapUv,.85).rgb;
           layer.rgb=clamp(layer.rgb+.38*(layer.rgb-localMean),0.,1.);
           layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
-        }
-        if(projection==5) layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
-        if(projection==5) {
-          float side=abs(panelPosition.z);
-          layer.a*=smoothstep(.60,.75,side);
-          if(panelPosition.x < -1.4) layer.a*=smoothstep(.76,.88,side);
         }
         if(projection==1 || projection==2){
           if(any(lessThan(vMapUv,vec2(0.))) || any(greaterThan(vMapUv,vec2(1.)))) layer.a=0.;
@@ -720,7 +670,7 @@ $('save').onclick = () => {
 window.addEventListener('load', () => {
   if (Object.values(alpineImages).every((image) => image.naturalWidth)) {
     loadDesigns();
-    design('white');
+    design(selectedDesign());
   } else {
     design('original');
     $('error').textContent = 'Alpine images could not be loaded. Reload the page to retry.';

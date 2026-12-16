@@ -1,10 +1,10 @@
 # Boxster Wrap Studio
 
-[Open Wrap Studio](https://charliemorris56.github.io/boxster/) to preview a design on a 2009 Porsche Boxster 987.2 in your browser.
+[Open Wrap Studio](https://charliemorris56.github.io/Wrap%20Studio/) to preview a design on a 2009 Porsche Boxster 987.2 in your browser.
 
 ## Try a wrap
 
-1. Choose **Original** for the black car, or start with **Alpine White** or **Alpine Black**.
+1. Choose **Original**, **Alpine White**, **Alpine Black** or [Red Stripe](https://charliemorris56.github.io/Wrap%20Studio/?design=red-stripe). Use **Copy link** to share the selected design. Uploaded images stay on your device.
 2. Select **Upload image** to try a PNG, JPEG or WebP. Transparent areas reveal the base colour.
 3. Use **Repeat** for a pattern, **Both sides** for a door graphic or **Bonnet** for artwork on the front. Adjust the scale, rotation and position.
 4. Compare gloss, satin and matte finishes. Drag to rotate, scroll or pinch to zoom, or pick a camera view. **Cabin** lowers the roof to show the red interior.
@@ -24,6 +24,7 @@ The body is a procedural approximation based on photographs and [Porsche's 2009 
 
 - `boxster.js` and `cabin.js` create the body, lights, wheels, roof and interior.
 - `art.js` lays out the built-in designs using artwork from `alpine-images.js`.
+- `red-stripe.js` draws the racing stripes directly on the body and roof.
 - `studio.js` handles rendering, image placement, camera controls, themes and export.
 - `studio.css` defines the responsive editor and theme colours.
 

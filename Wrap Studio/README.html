@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#16171b" />
+    <title>How to use Wrap Studio · Porsche Boxster</title>
+    <script>
+      try {
+        if (localStorage.getItem('boxster-theme') !== 'light')
+          document.documentElement.dataset.theme = 'dark';
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body class="guide-page">
+    <header>
+      <a class="brand" href="index.html"><img src="mark.svg" alt="" />Wrap Studio</a>
+      <div class="actions">
+        <button id="theme" aria-label="Light mode" title="Switch to light mode" aria-pressed="true">
+          <svg class="moon"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z" /></svg>
+          <svg class="sun">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"
+            />
+          </svg>
+        </button>
+        <a class="back" href="index.html">← Back to the car</a>
+      </div>
+    </header>
+    <main class="guide-content">
+      <p class="eyebrow">PORSCHE BOXSTER · 2009 · 987.2</p>
+      <h1>Make it yours.</h1>
+      <p class="intro">Try a new look on the Boxster, then save a picture of your favourite wrap.</p>
+
+      <section>
+        <h2>Try a wrap</h2>
+        <ol>
+          <li>
+            Choose <strong>Original</strong> for the black car, or start with
+            <strong>Alpine White</strong>, <strong>Alpine Black</strong> or <strong>Red Stripe</strong>.
+            Use <strong>Copy link</strong> to share the selected design. Uploaded images stay on your
+            device.
+          </li>
+          <li>
+            Select <strong>Upload image</strong> to try a PNG, JPEG or WebP. Transparent areas reveal the
+            paint underneath.
+          </li>
+          <li>
+            Pick <strong>Repeat</strong> for a pattern, <strong>Both sides</strong> for a door graphic or
+            <strong>Bonnet</strong> for front artwork. Adjust scale, rotation and position.
+          </li>
+          <li>
+            Drag to rotate the car. Scroll or pinch to zoom, or choose a camera view.
+            <strong>Cabin</strong> lowers the roof to show the red interior.
+          </li>
+          <li>
+            Compare gloss, satin and matte finishes. Press <strong>Save image</strong> to download a PNG
+            up to 3,200 pixels on its longest edge.
+          </li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>Set the mood</h2>
+        <p>
+          The moon and sun button switches between dark and light mode. The setting is remembered by your
+          browser. Dark mode is on by default.
+        </p>
+      </section>
+
+      <section>
+        <h2>Your images stay private</h2>
+        <p>
+          Uploaded artwork stays in your browser. Save a preview before resetting or reloading the page,
+          as these clear the current design.
+        </p>
+      </section>
+
+      <section>
+        <h2>About the model</h2>
+        <p>
+          The body is a 3D approximation based on owner photographs and Porsche's published 2009
+          dimensions. The 19-inch wheels are an estimate based on the photographs. The preview is
+          intended for comparing wrap designs, not making cutting templates.
+        </p>
+      </section>
+
+      <a class="guide-launch" href="index.html">Open Wrap Studio <span aria-hidden="true">↗</span></a>
+    </main>
+    <footer>Wrap Studio · A personal Boxster wrap preview</footer>
+    <script>
+      document.querySelectorAll('svg').forEach((icon) => icon.setAttribute('viewBox', '0 0 24 24'));
+      const themeButton = document.querySelector('#theme');
+      for (const link of document.querySelectorAll('a[href="index.html"]'))
+        link.search = location.search;
+      themeButton.onclick = () => {
+        const dark = document.documentElement.dataset.theme !== 'dark';
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        themeButton.setAttribute('aria-pressed', String(dark));
+        themeButton.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+        themeButton.setAttribute('aria-label', dark ? 'Light mode' : 'Dark mode');
+        try {
+          localStorage.setItem('boxster-theme', dark ? 'dark' : 'light');
+        } catch {}
+      };
+    </script>
+  </body>
+</html>
