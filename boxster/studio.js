@@ -377,24 +377,56 @@ function stripeWrap(width) {
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(1, side);
-    // Two fine coachlines follow the lower flank, then taper over the rear arch.
+    // Broad race livery chevrons sweep over the wings and door, tapering
+    // toward each wheel to follow the Boxster's side profile.
+    for (let i = 0; i < 6; i++) {
+      const x = -1430 + i * 510;
+      const top = 408 + i * 4;
+      const bottom = 1110 - i * 56;
+      ctx.beginPath();
+      ctx.moveTo(x - 128, top + 82);
+      ctx.lineTo(x - 42, top);
+      ctx.lineTo(x + 146, (top + bottom) / 2);
+      ctx.lineTo(x - 42, bottom);
+      ctx.lineTo(x - 134, bottom - 73);
+      ctx.lineTo(x + 6, (top + bottom) / 2);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 ? '#e91a2d' : '#d20b20';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x - 61, top + 102);
+      ctx.lineTo(x - 15, top + 61);
+      ctx.lineTo(x + 104, (top + bottom) / 2);
+      ctx.lineTo(x - 14, bottom - 58);
+      ctx.lineTo(x - 65, bottom - 100);
+      ctx.lineTo(x + 34, (top + bottom) / 2);
+      ctx.closePath();
+      ctx.fillStyle = '#101115';
+      ctx.fill();
+    }
+    // Red rear-quarter sweep carries the motorsport colour into the bumper.
     ctx.beginPath();
-    ctx.moveTo(-2180, 1092);
-    ctx.bezierCurveTo(-1540, 1066, -900, 1056, -500, 1068);
-    ctx.bezierCurveTo(120, 1090, 690, 1092, 1190, 1044);
-    ctx.bezierCurveTo(1530, 1012, 1810, 907, 1985, 805);
-    ctx.strokeStyle = '#d30922';
-    ctx.lineWidth = 24;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-2180, 1149);
-    ctx.bezierCurveTo(-1500, 1125, -895, 1116, -498, 1126);
-    ctx.bezierCurveTo(110, 1148, 692, 1150, 1188, 1102);
-    ctx.bezierCurveTo(1510, 1070, 1780, 978, 1960, 881);
-    ctx.strokeStyle = '#fa3345';
-    ctx.lineWidth = 8;
-    ctx.stroke();
+    ctx.moveTo(1510, 710);
+    ctx.lineTo(2220, 674);
+    ctx.lineTo(2220, 1390);
+    ctx.lineTo(2020, 1350);
+    ctx.lineTo(1830, 1080);
+    ctx.closePath();
+    ctx.fillStyle = '#df1024';
+    ctx.fill();
+    // Hood stripes cross the bonnet and continue into the front fenders.
+    if (side === -1) {
+      for (const offset of [-180, 180]) {
+        ctx.beginPath();
+        ctx.moveTo(-2200, offset - 380);
+        ctx.bezierCurveTo(-1900, offset - 330, -1420, offset - 240, -1050, offset - 65);
+        ctx.lineTo(-1030, offset - 8);
+        ctx.bezierCurveTo(-1440, offset - 180, -1900, offset - 265, -2200, offset - 300);
+        ctx.closePath();
+        ctx.fillStyle = '#e51a2d';
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
   return canvas;
@@ -490,7 +522,11 @@ paint.onBeforeCompile = (shader) => {
           layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
         }
         if(projection==5) layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
-        if(projection==5) layer.a*=smoothstep(.60,.75,abs(panelPosition.z))*(1.-smoothstep(.62,.72,panelPosition.y));
+        if(projection==5) {
+          float side=abs(panelPosition.z);
+          layer.a*=smoothstep(.60,.75,side);
+          if(panelPosition.x < -1.4) layer.a*=smoothstep(.76,.88,side);
+        }
         if(projection==1 || projection==2){
           if(any(lessThan(vMapUv,vec2(0.))) || any(greaterThan(vMapUv,vec2(1.)))) layer.a=0.;
           vec3 p=panelPosition;
