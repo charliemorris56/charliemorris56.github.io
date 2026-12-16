@@ -390,7 +390,7 @@ let copyTimer;
 copyButton.onclick = async () => {
   const link =
     location.protocol === 'file:'
-      ? new URL('https://charliemorris56.github.io/Wrap%20Studio/')
+      ? new URL('https://charliemorris56.github.io/wrap-studio/')
       : linkForDesign(active);
   link.searchParams.set('design', designSlugs[active]);
   try {
