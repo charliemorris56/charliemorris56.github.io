@@ -27,7 +27,7 @@ const paint = new T.MeshPhysicalMaterial({
   metalness: 0.18,
   roughness: 0.22,
   clearcoat: 0.62,
-  clearcoatRoughness: 0.13,
+  clearcoatRoughness: 0.1,
 });
 const car = createBoxster(paint);
 scene.add(car);
@@ -38,19 +38,40 @@ function studioEnvironment() {
   const w = 1024,
     h = 512,
     data = new Float32Array(w * h * 4);
-  const softbox = (x, y) => Math.exp(-(x ** 6 + y ** 4));
+  const softbox = (x, y) => {
+    if (Math.abs(x) > 1.7 || Math.abs(y) > 2) return 0;
+    const xx = x * x,
+      yy = y * y;
+    return Math.exp(-(xx * xx * xx + yy * yy));
+  };
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
       const u = i / w,
         v = j / h;
+      const azimuth = (u - 0.5) * Math.PI * 2,
+        elevation = (v - 0.5) * Math.PI;
+      const x = Math.cos(azimuth) * Math.cos(elevation);
+      const y = Math.sin(elevation),
+        z = Math.sin(azimuth) * Math.cos(elevation);
+      // Long white light banks above the wings with a darker centre strip.
+      // Model them in 3D so the reflected lines follow the curvature of the car.
+      const up = Math.max(0.01, y),
+        side = Math.max(0.01, Math.abs(z));
       let l =
-        0.032 +
-        0.28 * (1 - T.MathUtils.smoothstep(v, 0.23, 0.47)) +
-        0.66 * T.MathUtils.smoothstep(v, 0.51, 0.82);
-      l += 1.5 * softbox((((u * 4) % 1) - 0.45) / 0.38, (v - 0.586) / 0.026);
-      l += 4.4 * softbox((((u * 3 + 0.27) % 1) - 0.38) / 0.33, (v - 0.73) / 0.067);
-      l += 2.1 * softbox((((u * 5 + 0.21) % 1) - 0.15) / 0.045, (v - 0.54) / 0.138);
-      data.set([l * 0.96, l, l * 1.07, 1], 4 * (j * w + i));
+        0.023 +
+        0.137 * (1 - T.MathUtils.smoothstep(y, -0.54, 0)) +
+        0.52 * T.MathUtils.smoothstep(y, 0, 0.86);
+      l += 3.93 * softbox((x / up + 0.16) / 1.79, (Math.abs(z) / up - 0.69) / 0.143);
+      l += 2.8 * softbox((x / side - 0.36) / 2.9, (y / side - 0.43) / 0.072);
+      l += 1.45 * softbox((x / side + 0.09) / 1.9, (y / side - 0.16) / 0.019);
+      l += 2.72 * softbox((Math.abs(x) - 0.94) / 0.076, (y - 0.35) / 0.081);
+      l += 2.7 * softbox((Math.abs(x) - 0.71) / 0.035, (y - 0.041) / 0.23);
+      l += 0.43 * softbox(x / 0.69, (y - 0.48) / 0.22);
+      const offset = 4 * (j * w + i);
+      data[offset] = l * 0.982;
+      data[offset + 1] = l;
+      data[offset + 2] = l * 1.032;
+      data[offset + 3] = 1;
     }
   const env = new T.DataTexture(data, w, h, T.RGBAFormat, T.FloatType);
   env.mapping = T.EquirectangularReflectionMapping;
@@ -122,16 +143,45 @@ function shadow(x, z, w, d, opacity) {
   plane.rotation.x = -Math.PI / 2;
   scene.add(plane);
 }
-shadow(0.05, 0, 6.9, 3.05, 0.6);
-shadow(0, 0, 5.37, 2.45, 0.97);
-for (const { x, track, tyreWidth } of car.userData.axles)
-  for (const s of [-1, 1]) shadow(x, track * 0.5 * s, 0.79, tyreWidth * 2, 0.98);
+shadow(0.05, 0, 6.35, 3.05, 0.52);
+shadow(0, 0, 5.48, 2.49, 0.95);
+for (const { x, track, tyreWidth } of car.userData.axles) {
+  shadow(x, 0, 2.67, 2.576, 0.63);
+  for (const s of [-1, 1]) {
+    shadow(x, track * 0.5 * s, 0.88, tyreWidth * 1.85, 0.86);
+    shadow(x, track * 0.5 * s, 0.5, tyreWidth * 1.68, 1);
+  }
+}
 const key = new T.DirectionalLight(0xfffaf3, 1.02);
 key.position.set(-3, 6, 3);
 scene.add(key);
 const rim = new T.DirectionalLight(0xe6eeff, 0.85);
 rim.position.set(2, 3, -4);
 scene.add(rim);
+// Only the roof moves relative to the lights. Cache a single shadow map
+// between roof changes, including while orbiting or editing the wrap.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+key.castShadow = true;
+key.shadow.mapSize.set(1536, 1536);
+Object.assign(key.shadow.camera, {
+  left: -2.34,
+  right: 2.34,
+  top: 2.5,
+  bottom: -2,
+  near: 4.4,
+  far: 10.7,
+});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.normalBias = 0.006;
+key.shadow.bias = -0.00035;
+car.traverse((obj) => {
+  if (!obj.isMesh || obj.material.transparent) return;
+  obj.castShadow = true;
+  obj.receiveShadow = true;
+});
 
 // Keep paint islands distinct from the mirrors, arch lips and A pillars.
 const stripedPaint = racingMaterial(paint);
@@ -182,6 +232,7 @@ let roofOpen = false;
 function setRoof(open) {
   roofOpen = open;
   car.userData.setRoofOpen(open);
+  renderer.shadowMap.needsUpdate = true;
   $('roof').setAttribute('aria-pressed', open);
   $('roof').querySelector('span').textContent = open ? 'Raise roof' : 'Lower roof';
   draw();
@@ -477,6 +528,16 @@ paint.onBeforeCompile = (shader) => {
           vec3 localMean=texture2D(map,vMapUv,.85).rgb;
           layer.rgb=clamp(layer.rgb+.38*(layer.rgb-localMean),0.,1.);
           layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
+        }
+        if(projection==3 || projection==4){
+          // Feather the edges of the side artwork where the flanks turn
+          // under the bumpers or curl over into the bonnet and boot lid.
+          vec3 p=abs(panelPosition);
+          float corner=smoothstep(1.61,1.86,p.x);
+          float lower=1.-smoothstep(.21,.29,p.y);
+          float shoulder=smoothstep(.56,.66,p.y)*(1.-smoothstep(.56,.71,p.z));
+          float outer=smoothstep(.45,.535,p.z);
+          layer.a*=1.-corner*max(outer*shoulder,lower);
         }
         if(projection==1 || projection==2){
           if(any(lessThan(vMapUv,vec2(0.))) || any(greaterThan(vMapUv,vec2(1.)))) layer.a=0.;

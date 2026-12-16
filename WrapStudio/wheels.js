@@ -1,0 +1,454 @@
+// Shared enamel badges, wheel castings, brakes and tyres for the 987.2.
+function boxsterCrest() {
+  const tile = document.createElement('canvas');
+  tile.width = 384;
+  tile.height = 512;
+  const c = tile.getContext('2d');
+  const gold = c.createLinearGradient(15, 0, 360, 490);
+  for (const [x, col] of [
+    [0, '#f8e399'],
+    [0.42, '#bb782d'],
+    [0.66, '#ffd681'],
+    [1, '#b47c2d'],
+  ])
+    gold.addColorStop(x, col);
+  const black = '#19130b';
+  function shield() {
+    c.beginPath();
+    c.moveTo(8, 31);
+    c.quadraticCurveTo(192, -12, 376, 31);
+    c.bezierCurveTo(368, 248, 393, 395, 192, 501);
+    c.bezierCurveTo(-9, 395, 16, 248, 8, 31);
+    c.closePath();
+  }
+  shield();
+  c.fillStyle = gold;
+  c.fill();
+  c.lineWidth = 9;
+  c.strokeStyle = black;
+  c.stroke();
+  c.clip();
+  c.fillStyle = black;
+  c.font = '900 53px Arial';
+  c.textAlign = 'center';
+  c.fillText('PORSCHE', 192, 78, 316);
+  c.save();
+  c.translate(192, 255);
+  c.scale(0.914, 0.926);
+  c.translate(-192, -255);
+  shield();
+  c.clip();
+  for (let i = 0; i < 4; i++) {
+    c.fillStyle = i % 2 ? '#170f0b' : '#ab1714';
+    c.fillRect(196, 94 + i * 40, 188, 34);
+    c.fillRect(0, 258 + i * 54, 188, 48);
+  }
+  c.strokeStyle = black;
+  c.lineWidth = 8;
+  c.lineCap = 'round';
+  for (const [x, y] of [
+    [42, 99],
+    [207, 266],
+  ]) {
+    for (let i = 0; i < 3; i++) {
+      const xx = x + 9 * i,
+        yy = y + i * 46;
+      c.beginPath();
+      c.moveTo(xx, yy + 5);
+      c.quadraticCurveTo(xx + 50, yy + 45, xx + 115 - 16 * i, yy);
+      for (let k = 0; k < 3; k++) {
+        c.moveTo(xx + 20 + 23 * k, yy + 16);
+        c.lineTo(xx + 29 + 23 * k, yy);
+      }
+      c.stroke();
+    }
+  }
+  c.restore();
+  c.beginPath();
+  c.moveTo(125, 158);
+  c.lineTo(259, 158);
+  c.lineTo(259, 279);
+  c.quadraticCurveTo(256, 324, 192, 364);
+  c.quadraticCurveTo(128, 324, 125, 279);
+  c.closePath();
+  c.fillStyle = gold;
+  c.fill();
+  c.lineWidth = 6;
+  c.stroke();
+  c.fillStyle = black;
+  c.font = 'bold 17px Arial';
+  c.fillText('STUTTGART', 192, 182, 120);
+  c.fill(
+    new Path2D(
+      'M148 222 L172 201 L169 192 Q205 191 198 229 L208 253 Q235 268 229 296 L215 304 L236 328 L222 331 L197 303 L206 285 L183 254 L157 247 L145 269 L140 261 L152 232 L178 237 L180 215 L157 229 Z',
+    ),
+  );
+  c.lineWidth = 7;
+  c.beginPath();
+  c.moveTo(221, 268);
+  c.bezierCurveTo(256, 254, 222, 235, 247, 217);
+  c.moveTo(181, 256);
+  c.lineTo(155, 260);
+  c.lineTo(149, 283);
+  c.moveTo(211, 295);
+  c.lineTo(186, 304);
+  c.lineTo(179, 332);
+  c.stroke();
+  const map = new THREE.CanvasTexture(tile);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({
+    map,
+    metalness: 0.28,
+    roughness: 0.32,
+    alphaTest: 0.34,
+    side: THREE.DoubleSide,
+  });
+}
+
+function createWheels({
+  car,
+  axles,
+  axleInfo,
+  tyreRadius,
+  rimRadius,
+  mesh,
+  material,
+  black,
+  chrome,
+  red,
+  crest,
+}) {
+  const T = THREE,
+    { sin, cos, PI } = Math;
+  const tau = PI * 2;
+  const silver = material(0xe6e7e8, 0.46, 0.277);
+  const inside = material(0x353537, 0.44, 0.4);
+  const barrel = material(0x242528, 0.32, 0.58);
+  const cavity = new T.MeshBasicMaterial({ color: 0x09090a, side: T.DoubleSide });
+  // A single machined face. Each group has two narrow radial slots and shares
+  // the larger curved opening and a 130 mm bolt circle with the next group.
+  function casting() {
+    const disc = new T.Shape();
+    disc.moveTo(0.248, 0);
+    for (let j = 1; j < 180; j++)
+      disc.lineTo(0.248 * cos((tau * j) / 180), 0.248 * sin((tau * j) / 180));
+    disc.closePath();
+    const hub = new T.Path();
+    hub.absarc(0, 0, 0.033, 0, tau, true);
+    disc.holes.push(hub);
+    const points = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i * tau) / 5;
+      function hole(angle, draw) {
+        const path = new T.Path();
+        const xy = (x, y) => [x * cos(angle) - y * sin(angle), y * cos(angle) + x * sin(angle)];
+        draw({
+          start: (x, y) => path.moveTo(...xy(x, y)),
+          line: (x, y) => path.lineTo(...xy(x, y)),
+          curve: (x1, y1, x2, y2, x, y) => path.bezierCurveTo(...xy(x1, y1), ...xy(x2, y2), ...xy(x, y)),
+        });
+        path.closePath();
+        disc.holes.push(path);
+      }
+      const mid = a + PI / 5;
+      hole(mid, ({ start, curve }) => {
+        start(-0.078, 0.216);
+        curve(-0.09, 0.211, -0.089, 0.201, -0.082, 0.191);
+        curve(-0.057, 0.151, -0.041, 0.122, -0.019, 0.097);
+        curve(-0.011, 0.085, 0.011, 0.085, 0.019, 0.097);
+        curve(0.041, 0.122, 0.057, 0.151, 0.082, 0.191);
+        curve(0.089, 0.201, 0.09, 0.211, 0.078, 0.216);
+        curve(0.036, 0.233, -0.036, 0.233, -0.078, 0.216);
+      });
+      for (const s of [-1, 1]) {
+        hole(a, ({ start, curve }) => {
+          start(s * 0.006, 0.067);
+          curve(s * 0.006, 0.047, s * 0.019, 0.045, s * 0.024, 0.065);
+          curve(s * 0.032, 0.097, s * 0.033, 0.19, s * 0.033, 0.216);
+          curve(s * 0.033, 0.233, s * 0.009, 0.235, s * 0.009, 0.217);
+          curve(s * 0.009, 0.154, s * 0.006, 0.106, s * 0.006, 0.067);
+        });
+      }
+      const x = -sin(mid) * 0.065,
+        y = cos(mid) * 0.065;
+      const bore = new T.Path();
+      bore.absarc(x, y, 0.0143, 0, tau, true);
+      disc.holes.push(bore);
+      points.push([x, y]);
+    }
+    const geo = new T.ExtrudeGeometry(disc, {
+      depth: 0.026,
+      bevelSize: 0.0015,
+      bevelThickness: 0.0016,
+      bevelSegments: 3,
+      curveSegments: 9,
+    });
+    // Raise the spoke shoulders and roll them back into the outer rim.
+    // Transform the normals with the same radial profile as the vertices.
+    const p = geo.attributes.position,
+      n = geo.attributes.normal;
+    const depth = (r) =>
+      0.057 +
+      0.032 * T.MathUtils.smoothstep(r, 0.04, 0.167) -
+      0.008 * T.MathUtils.smoothstep(r, 0.182, 0.249);
+    const normal = new T.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        r = Math.hypot(x, y);
+      const slope = (depth(r + 0.0001) - depth(r - 0.0001)) / 0.0002;
+      normal.fromBufferAttribute(n, i);
+      normal.x -= (normal.z * slope * x) / r;
+      normal.y -= (normal.z * slope * y) / r;
+      normal.normalize();
+      n.setXYZ(i, normal.x, normal.y, normal.z);
+      p.setZ(i, p.getZ(i) + depth(r));
+    }
+    const result = new T.Group();
+    mesh(geo, [silver, inside], result);
+    function cap(r0, r1, z, length, mat, segments = 64) {
+      const obj = mesh(new T.CylinderGeometry(r0, r1, length, segments), mat, result);
+      obj.rotation.x = PI / 2;
+      obj.position.z = z;
+      return obj;
+    }
+    cap(0.035, 0.036, 0.084, 0.006, inside);
+    cap(0.033, 0.033, 0.087, 0.005, silver);
+    const badge = mesh(new T.PlaneGeometry(0.037, 0.049), crest, result);
+    badge.position.z = 0.0897;
+    for (const [x, y] of points) {
+      const socket = cap(0.0146, 0.0146, 0.053, 0.024, cavity, 26);
+      socket.position.set(x, y, 0.053);
+      const bolt = cap(0.0093, 0.01, 0.069, 0.011, inside, 6);
+      bolt.position.set(x, y, 0.069);
+      const head = cap(0.007, 0.0093, 0.075, 0.002, barrel, 6);
+      head.position.set(x, y, 0.075);
+    }
+    const valve = cap(0.0043, 0.005, 0, 0.022, black, 16);
+    valve.rotation.x = 0.29;
+    valve.position.set(0.101, -0.2, 0.083);
+    return result;
+  }
+  const face = casting();
+
+  // Geometry provides the four main grooves. The UVs follow the actual arc
+  // length around the shoulders so the small lateral channels stay in scale.
+  function tyreMaterial(size, total, outer) {
+    const tile = document.createElement('canvas');
+    tile.width = 2048;
+    tile.height = 512;
+    const c = tile.getContext('2d');
+    c.fillStyle = '#888888';
+    c.fillRect(0, 0, 2048, 512);
+    const shoulder = (512 * outer) / total;
+    for (const side of [1, -1]) {
+      c.save();
+      if (side < 0) {
+        c.translate(0, 512);
+        c.scale(1, -1);
+      }
+      c.strokeStyle = '#a3a3a3';
+      c.lineWidth = 2;
+      for (const y of [19, 24, shoulder - 19, shoulder - 16, shoulder - 13, shoulder - 10]) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(2048, y);
+        c.stroke();
+      }
+      c.fillStyle = '#dedede';
+      c.font = 'bold 26px Arial';
+      c.textAlign = 'center';
+      for (let i = 0; i < 4; i++) {
+        c.fillText(i % 2 ? 'RADIAL   •   TUBELESS' : size, 256 + 512 * i, shoulder * 0.58);
+      }
+      for (let i = -1; i <= 64; i++) {
+        const x = i * 32;
+        c.strokeStyle = '#414141';
+        c.lineWidth = 3.5;
+        c.beginPath();
+        c.moveTo(x, shoulder - 3);
+        c.quadraticCurveTo(x - 10, shoulder + 36, x + 2, shoulder + 53);
+        c.moveTo(x + 5, shoulder + 71);
+        c.lineTo(x + 16, shoulder + 97);
+        c.moveTo(x + 17, shoulder + 113);
+        c.lineTo(x + 8, 253);
+        c.stroke();
+        c.strokeStyle = '#666';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.moveTo(x + 14, shoulder + 6);
+        c.lineTo(x + 10, shoulder + 37);
+        c.stroke();
+      }
+      c.restore();
+    }
+    const mat = material(0x333235, 0.02, 0.76);
+    const map = new T.CanvasTexture(tile);
+    map.wrapS = T.RepeatWrapping;
+    mat.map = map;
+    mat.bumpMap = map;
+    mat.bumpScale = 0.0013;
+    return mat;
+  }
+
+  function brakeRotor() {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 768;
+    const c = tile.getContext('2d');
+    c.translate(384, 384);
+    c.fillStyle = '#454647';
+    c.fillRect(-384, -384, 768, 768);
+    for (let r = 212; r < 384; r++) {
+      const g = 143 + Math.round(9 * sin(r * 2.2) + 6 * cos(r * 0.33));
+      c.strokeStyle = 'rgb(' + g + ',' + g + ',' + (g + 1) + ')';
+      c.lineWidth = 1.8;
+      c.beginPath();
+      c.arc(0, 0, r, 0, tau);
+      c.stroke();
+    }
+    for (let i = 0; i < 24; i++) {
+      c.rotate(tau / 24);
+      for (let k = 0; k < 4; k++) {
+        c.beginPath();
+        c.arc(243 + k * 36, -k * 11 + (i % 2) * 13, 6, 0, tau);
+        c.strokeStyle = '#c2c2bf';
+        c.lineWidth = 2;
+        c.stroke();
+        c.fillStyle = '#141517';
+        c.fill();
+      }
+    }
+    const mat = material(0xffffff, 0.49, 0.36);
+    mat.map = new T.CanvasTexture(tile);
+    mat.map.colorSpace = T.SRGBColorSpace;
+    return mat;
+  }
+  const rotor = brakeRotor();
+  const calliper = new T.Shape();
+  calliper.moveTo(-0.033, -0.049);
+  calliper.bezierCurveTo(-0.029, -0.082, 0.019, -0.105, 0.033, -0.078);
+  calliper.bezierCurveTo(0.04, -0.024, 0.04, 0.024, 0.033, 0.078);
+  calliper.bezierCurveTo(0.019, 0.105, -0.029, 0.082, -0.033, 0.049);
+  calliper.lineTo(-0.023, 0);
+  calliper.closePath();
+  const caliperShape = new T.ExtrudeGeometry(calliper, {
+    depth: 0.018,
+    bevelSegments: 4,
+    bevelSize: 0.005,
+    bevelThickness: 0.005,
+  });
+  const label = document.createElement('canvas');
+  label.width = 512;
+  label.height = 88;
+  const ctx = label.getContext('2d');
+  ctx.fillStyle = '#eeeeea';
+  ctx.font = 'bold 73px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('P O R S C H E', 256, 70, 489);
+  const caliperInk = new T.MeshBasicMaterial({
+    map: new T.CanvasTexture(label),
+    alphaTest: 0.37,
+    side: T.DoubleSide,
+  });
+
+  function wheel(x) {
+    const group = new T.Group();
+    const axle = axleInfo(x),
+      radius = tyreRadius(axle);
+    const section = (r) => rimRadius + ((r - rimRadius) * (radius - rimRadius)) / (0.341 - rimRadius);
+    const profile = [
+      [0.239, -0.099],
+      [0.255, -0.115],
+      [0.282, -0.119],
+      [0.307, -0.116],
+      [0.321, -0.112],
+      [0.333, -0.105],
+      [0.338, -0.096],
+      ...[-0.067, -0.021, 0.021, 0.067].flatMap((z) => [
+        [0.341, z - 0.006],
+        [0.339, z - 0.004],
+        [0.333, z - 0.003],
+        [0.333, z + 0.003],
+        [0.339, z + 0.004],
+        [0.341, z + 0.006],
+      ]),
+      [0.338, 0.096],
+      [0.333, 0.105],
+      [0.321, 0.112],
+      [0.307, 0.116],
+      [0.282, 0.119],
+      [0.255, 0.115],
+      [0.239, 0.099],
+    ].map(([r, z]) => new T.Vector2(section(r), z));
+    const dist = [0];
+    for (let i = 1; i < profile.length; i++)
+      dist.push(dist[i - 1] + profile[i].distanceTo(profile[i - 1]));
+    const total = dist[dist.length - 1];
+    const tyre = new T.LatheGeometry(profile, 224);
+    const { position, uv } = tyre.attributes;
+    for (let i = 0; i < position.count; i++) {
+      uv.setY(i, dist[i % profile.length] / total);
+      // Gradually flatten the contact patch without moving the axle centre.
+      const h = radius - position.getZ(i);
+      if (h < 0.013) position.setZ(i, radius - Math.max(0, h * 2 - 0.013));
+    }
+    const size = Math.round(axle.tyreWidth * 1000) + ' / 35  ZR 19';
+    mesh(tyre, tyreMaterial(size, total, dist[6]), group).rotation.x = PI / 2;
+    function barrelSection(points, mat) {
+      const geo = new T.LatheGeometry(
+        points.map(([r, z]) => new T.Vector2(r, z)),
+        160,
+      );
+      mesh(geo, mat, group).rotation.x = PI / 2;
+    }
+    barrelSection(
+      [
+        [0.247, -0.108],
+        [0.223, -0.108],
+        [0.222, 0.036],
+        [0.233, 0.068],
+        [0.233, 0.091],
+        [0.246, 0.099],
+      ],
+      barrel,
+    );
+    barrelSection(
+      [
+        [0.239, 0.092],
+        [0.247, 0.097],
+        [0.249, 0.105],
+        [0.248, 0.109],
+        [0.246, 0.111],
+        [0.243, 0.11],
+      ],
+      chrome,
+    );
+    function plate(r, z, mat) {
+      const obj = mesh(new T.CircleGeometry(r, 144), mat, group);
+      obj.position.z = z;
+      return obj;
+    }
+    plate(0.226, -0.085, cavity);
+    plate(axle.discRadius, 0.039, rotor);
+    plate(0.082, 0.041, barrel);
+    const side = x < 0 ? 1 : -1;
+    const caliper = mesh(caliperShape, red, group);
+    caliper.position.set(side * (axle.discRadius - 0.023), 0.016, 0.041);
+    caliper.rotation.z = side > 0 ? 0.12 : PI - 0.12;
+    const lettering = mesh(new T.PlaneGeometry(0.108, 0.018), caliperInk, group);
+    lettering.position.copy(caliper.position);
+    lettering.position.z = 0.0643;
+    lettering.rotation.z = caliper.rotation.z + PI / 2;
+    const rim = face.clone();
+    rim.rotation.z = x < 0 ? 0.103 : 0.658;
+    group.add(rim);
+    group.position.set(x, radius, axle.track / 2);
+    group.scale.z = axle.tyreWidth / 0.238;
+    car.add(group);
+    const opposite = group.clone();
+    opposite.scale.z *= -1;
+    opposite.position.z *= -1;
+    car.add(opposite);
+  }
+  for (const x of axles) wheel(x);
+}
