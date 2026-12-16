@@ -1,0 +1,30 @@
+# Boxster Wrap Studio
+
+[Open Wrap Studio](https://charliemorris56.github.io/boxster/) to preview a design on a 2009 Porsche Boxster 987.2 in your browser.
+
+## Try a wrap
+
+1. Choose **Original** for the black car, or start with **Alpine White** or **Alpine Black**.
+2. Select **Upload image** to try a PNG, JPEG or WebP. Transparent areas reveal the base colour.
+3. Use **Repeat** for a pattern, **Both sides** for a door graphic or **Bonnet** for artwork on the front. Adjust the scale, rotation and position.
+4. Compare gloss, satin and matte finishes. Drag to rotate, scroll or pinch to zoom, or pick a camera view. **Cabin** lowers the roof to show the red interior.
+5. Select **Save image** to download the current view as a PNG up to 3,200 pixels on its longest edge.
+
+The moon and sun button switches the editor and preview background between light and dark. The browser remembers this preference when local storage is available. The car lighting stays the same in both modes.
+
+Uploaded artwork stays in the browser. Save a preview before resetting or reloading, as either action clears the current design.
+
+## Run locally
+
+Open [index.html](index.html) in a browser with WebGL 2 enabled. The page bundles its artwork, Three.js and OrbitControls. No build step or server is required.
+
+## Model and artwork
+
+The body is a procedural approximation based on photographs and [Porsche's 2009 UK Boxster brochure](https://porschecarshistory.com/wp-content/old/brochures5/26/2009%20987%20Boxster%20UK.pdf). The 19-inch wheel fitment was estimated from the photos. Use the preview to compare designs. For cutting vinyl, use measured templates from an installer.
+
+- `boxster.js` and `cabin.js` create the body, lights, wheels, roof and interior.
+- `art.js` lays out the built-in designs using artwork from `alpine-images.js`.
+- `studio.js` handles rendering, image placement, camera controls, themes and export.
+- `studio.css` defines the responsive editor and theme colours.
+
+The bundled Three.js code is distributed under its [MIT licence](vendor/three.LICENSE.txt).
