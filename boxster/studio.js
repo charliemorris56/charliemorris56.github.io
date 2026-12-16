@@ -145,7 +145,7 @@ car.traverse((obj) => {
   }
   const pos = geo.attributes.position;
   const maps = { tile: geo.attributes.uv };
-  for (const mode of ['alpine', 'side', 'top']) {
+  for (const mode of ['alpine', 'stripe', 'side', 'top']) {
     const uv = new T.BufferAttribute(new Float32Array(pos.count * 2), 2);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
@@ -156,7 +156,7 @@ car.traverse((obj) => {
         y +
         flank * 0.83 * T.MathUtils.smoothstep(y, 0.46, 0.7) +
         (0.816 - y) * (1 - T.MathUtils.smoothstep(Math.abs(z), 0, 0.55));
-      if (mode === 'alpine')
+      if (mode === 'alpine' || mode === 'stripe')
         uv.setXY(i, 0.5 + x / 4.6, 0.5 + (Math.sign(z) * (Math.min(1.5, height) - 1.5)) / 3);
       if (mode === 'side') uv.setXY(i, z < -0.55 ? -x - 0.11 : x + 0.11, y - 0.47);
       if (mode === 'top') uv.setXY(i, z, x + 1.42);
@@ -345,6 +345,60 @@ function texture(image) {
   map.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return map;
 }
+function stripeWrap(width) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  const thumbnail = width === 260;
+  canvas.height = thumbnail ? 190 : Math.round((width * 3000) / 4600);
+  const ctx = canvas.getContext('2d');
+  if (thumbnail) {
+    const gloss = ctx.createLinearGradient(0, 0, width, canvas.height);
+    gloss.addColorStop(0, '#111216');
+    gloss.addColorStop(0.5, '#33353b');
+    gloss.addColorStop(1, '#08090b');
+    ctx.fillStyle = gloss;
+    ctx.fillRect(0, 0, width, canvas.height);
+    ctx.strokeStyle = '#df1428';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-12, 120);
+    ctx.bezierCurveTo(50, 112, 140, 117, 278, 82);
+    ctx.stroke();
+    ctx.strokeStyle = '#fa4050';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 130);
+    ctx.bezierCurveTo(60, 122, 154, 127, 278, 93);
+    ctx.stroke();
+    return canvas;
+  }
+  ctx.scale(width / 4600, canvas.height / 3000);
+  ctx.translate(2300, 1500);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(1, side);
+    // Two fine coachlines follow the lower flank, then taper over the rear arch.
+    ctx.beginPath();
+    ctx.moveTo(-2180, 1092);
+    ctx.bezierCurveTo(-1540, 1066, -900, 1056, -500, 1068);
+    ctx.bezierCurveTo(120, 1090, 690, 1092, 1190, 1044);
+    ctx.bezierCurveTo(1530, 1012, 1810, 907, 1985, 805);
+    ctx.strokeStyle = '#d30922';
+    ctx.lineWidth = 24;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-2180, 1149);
+    ctx.bezierCurveTo(-1500, 1125, -895, 1116, -498, 1126);
+    ctx.bezierCurveTo(110, 1148, 692, 1150, 1188, 1102);
+    ctx.bezierCurveTo(1510, 1070, 1780, 978, 1960, 881);
+    ctx.strokeStyle = '#fa3345';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.restore();
+  }
+  return canvas;
+}
 function disposeWrap(map) {
   if (!map) return;
   map.dispose();
@@ -354,7 +408,17 @@ let mapMode;
 function applyMap(map, mode) {
   mapMode = mode;
   projection.value =
-    mode === 'alpine' ? (active === 'white' ? 3 : 4) : mode === 'side' ? 1 : mode === 'top' ? 2 : 0;
+    mode === 'alpine'
+      ? active === 'white'
+        ? 3
+        : 4
+      : mode === 'stripe'
+        ? 5
+        : mode === 'side'
+          ? 1
+          : mode === 'top'
+            ? 2
+            : 0;
   for (const panel of panels) panel.geo.setAttribute('uv', panel.maps[mode]);
   paint.map = map;
   paint.needsUpdate = true;
@@ -378,12 +442,14 @@ function design(name) {
     colour(palette[0]);
     applyMap(null, 'tile');
   } else {
-    colour(name === 'black' ? '#050505' : '#f4f4f6');
+    colour(name === 'white' ? '#f4f4f6' : '#050505');
     if (!art) {
-      art = texture(alpineWrap(name === 'black', textureLimit));
+      art = texture(
+        name === 'stripe' ? stripeWrap(textureLimit) : alpineWrap(name === 'black', textureLimit),
+      );
       art.userData.design = name;
     }
-    applyMap(art, 'alpine');
+    applyMap(art, name === 'stripe' ? 'stripe' : 'alpine');
   }
 }
 function loadDesigns() {
@@ -391,7 +457,7 @@ function loadDesigns() {
     const name = btn.dataset.wrap;
     btn.onclick = () => design(name);
     if (name === 'original') continue;
-    const preview = alpineWrap(name === 'black');
+    const preview = name === 'stripe' ? stripeWrap(260) : alpineWrap(name === 'black');
     btn.firstChild.style.background = 'center / cover url(' + preview.toDataURL() + ')';
   }
 }
@@ -423,6 +489,8 @@ paint.onBeforeCompile = (shader) => {
           layer.rgb=clamp(layer.rgb+.38*(layer.rgb-localMean),0.,1.);
           layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
         }
+        if(projection==5) layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
+        if(projection==5) layer.a*=smoothstep(.60,.75,abs(panelPosition.z))*(1.-smoothstep(.62,.72,panelPosition.y));
         if(projection==1 || projection==2){
           if(any(lessThan(vMapUv,vec2(0.))) || any(greaterThan(vMapUv,vec2(1.)))) layer.a=0.;
           vec3 p=panelPosition;
