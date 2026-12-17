@@ -6,7 +6,7 @@ const camera = new T.PerspectiveCamera(29, 1, 0.04, 50);
 const canvas = $('scene');
 let renderer;
 try {
-  renderer = new T.WebGLRenderer({ canvas, antialias: true });
+  renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
 } catch (error) {
   $('notice').textContent =
     'This preview needs WebGL 2. Enable hardware acceleration in your browser and reload.';
@@ -22,10 +22,11 @@ controls.target.set(0, 0.62, 0);
 controls.enablePan = false;
 controls.maxPolarAngle = Math.PI * 0.493;
 controls.autoRotateSpeed = 1.6;
+const streetExposure = { value: 1 };
 const paint = new T.MeshPhysicalMaterial({
   side: T.DoubleSide,
   metalness: 0.18,
-  roughness: 0.22,
+  roughness: 0.21,
   clearcoat: 0.62,
   clearcoatRoughness: 0.1,
 });
@@ -34,7 +35,7 @@ scene.add(car);
 
 // Procedural studio lighting. The soft boxes are visible as reflections
 // in the glass and paint without loading an external HDR panorama.
-function studioEnvironment() {
+function studioEnvironment(night = false) {
   const w = 1024,
     h = 512,
     data = new Float32Array(w * h * 4);
@@ -68,6 +69,21 @@ function studioEnvironment() {
       l += 2.7 * softbox((Math.abs(x) - 0.71) / 0.035, (y - 0.041) / 0.23);
       l += 0.43 * softbox(x / 0.69, (y - 0.48) / 0.22);
       const offset = 4 * (j * w + i);
+      if (night) {
+        // Sparse amber street lamps and blue shop-front reflections. Leave
+        // enough dark space between them to pick out the curves of black paint.
+        const amber =
+          16 * softbox((x / up + 0.556) / 0.117, (z / up - 0.87) / 0.077) +
+          4.5 * softbox((x / side + 0.4) / 1.65, (y / side - 0.15) / 0.032) * Math.max(0, z);
+        const blue =
+          12 * softbox((x / up - 0.556) / 0.119, (z / up + 0.87) / 0.076) +
+          4 * softbox((x / side - 0.16) / 1.86, (y / side - 0.234) / 0.043) * Math.max(0, -z);
+        data[offset] = l * 0.094 + amber + 0.28 * blue;
+        data[offset + 1] = l * 0.16 + 0.52 * amber + 0.56 * blue;
+        data[offset + 2] = l * 0.281 + 0.173 * amber + blue;
+        data[offset + 3] = 1;
+        continue;
+      }
       data[offset] = l * 0.982;
       data[offset + 1] = l;
       data[offset + 2] = l * 1.032;
@@ -78,7 +94,9 @@ function studioEnvironment() {
   env.needsUpdate = true;
   return env;
 }
-scene.environment = studioEnvironment();
+const daylight = studioEnvironment();
+let studioBackdrop, street;
+scene.environment = daylight;
 scene.environmentIntensity = 0.68;
 function studioTexture(shadow, dark = false) {
   const tile = document.createElement('canvas');
@@ -120,8 +138,9 @@ function setTheme(dark) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   $('theme').setAttribute('aria-pressed', String(dark));
   $('theme').title = dark ? 'Switch to light mode' : 'Switch to dark mode';
-  scene.background?.dispose();
-  scene.background = studioTexture(false, dark);
+  studioBackdrop?.dispose();
+  studioBackdrop = studioTexture(false, dark);
+  if (!street?.world.visible) scene.background = studioBackdrop;
 }
 setTheme(document.documentElement.dataset.theme === 'dark');
 $('theme').onclick = () => {
@@ -184,19 +203,8 @@ car.traverse((obj) => {
 });
 
 // Keep paint islands distinct from the mirrors, arch lips and A pillars.
-const stripedPaint = racingMaterial(paint);
-stripedPaint.color = paint.color;
-const details = paint.clone(),
-  panels = [];
-car.traverse((obj) => {
-  if (obj.material !== paint) return;
-  const geo = obj.geometry;
-  if (!geo.userData.body) {
-    obj.material = details;
-    return;
-  }
-  const pos = geo.attributes.position;
-  const maps = { tile: geo.attributes.uv };
+function panelCoordinates(pos, tile) {
+  const maps = { tile };
   for (const mode of ['alpine', 'side', 'top']) {
     const uv = new T.BufferAttribute(new Float32Array(pos.count * 2), 2);
     for (let i = 0; i < pos.count; i++) {
@@ -215,11 +223,35 @@ car.traverse((obj) => {
     }
     maps[mode] = uv;
   }
+  return maps;
+}
+const stripedPaint = racingMaterial(paint);
+stripedPaint.color = paint.color;
+const details = paint.clone(),
+  panels = [];
+car.traverse((obj) => {
+  if (obj.material !== paint) return;
+  const geo = obj.geometry;
+  if (!geo.userData.body) {
+    obj.material = details;
+    return;
+  }
+  const maps = panelCoordinates(geo.attributes.position, geo.attributes.uv);
   panels.push({ obj, geo, maps });
 });
 
 let currentView = 'perspective',
   frame = 0;
+let cameraEdited = false,
+  previewReady = false;
+let photoMode = false,
+  nightMode = false,
+  photoAngle = 'side',
+  photos = null;
+let cutout = false;
+const zoomPhoto = photoControls();
+const photoAngles = ['front', 'side', 'rear'];
+const orbitHint = canvas.getAttribute('aria-label');
 const views = {
   perspective: [-1, 0.58, 1.58],
   front: [-1, 0.15, 0],
@@ -235,18 +267,30 @@ function setRoof(open) {
   renderer.shadowMap.needsUpdate = true;
   $('roof').setAttribute('aria-pressed', open);
   $('roof').querySelector('span').textContent = open ? 'Raise roof' : 'Lower roof';
+  $('roof').title = $('roof').querySelector('span').textContent;
+  $('roof').setAttribute('aria-label', $('roof').title);
   draw();
 }
 $('roof').onclick = () => {
   if (roofOpen && currentView === 'cabin') showView('perspective');
   setRoof(!roofOpen);
+  syncLink(active);
 };
+function renderPreview(exporting = false) {
+  if (photoMode) photos?.draw(photoAngle, nightMode, scene.background, cutout, exporting);
+  else {
+    if (nightMode) street.update(camera);
+    renderer.render(scene, camera);
+  }
+}
 function draw() {
-  if (!frame)
+  // Wait for the requested design and mode. In particular, opening a photo
+  // link should never compile the 3D model's shaders or upload its geometry.
+  if (previewReady && !frame)
     frame = requestAnimationFrame(() => {
       frame = 0;
       if (controls.autoRotate) controls.update();
-      renderer.render(scene, camera);
+      renderPreview();
       if (controls.autoRotate) draw();
     });
 }
@@ -254,15 +298,117 @@ function mark(selector, target) {
   document.querySelectorAll(selector).forEach((btn) => btn.setAttribute('aria-pressed', btn === target));
 }
 function spin(value) {
+  if (value) cameraEdited = true;
   controls.autoRotate = value;
   $('spin').setAttribute('aria-pressed', value);
   draw();
 }
+function markView() {
+  mark(
+    '#views [data-view]',
+    document.querySelector('[data-view="' + (photoMode ? photoAngle : currentView) + '"]'),
+  );
+}
+let requestedPhoto = 0;
+const photoError = 'Couldn’t load that photo. Select Photo to try again.';
+async function preview(photo, angle = photoAngle, updateAddress = true) {
+  const token = ++requestedPhoto;
+  spin(false);
+  photoMode = photo;
+  zoomPhoto.reset();
+  if (photo && photoAngles.includes(angle)) photoAngle = angle;
+  $('stage').classList.toggle('photos', photo);
+  $('stage').setAttribute('aria-label', photo ? 'Photo preview' : '3D preview');
+  canvas.setAttribute(
+    'aria-label',
+    photo
+      ? 'Boxster ' +
+          photoAngle +
+          ' photo. Left and right change view. Click, pinch or use plus and minus to zoom. Press 0 to fit.'
+      : orbitHint,
+  );
+  mark('.preview-mode button', photo ? $('photo') : $('three'));
+  controls.enabled = !photo;
+  $('save').title =
+    photo && cutout ? 'Save the whole car as a transparent PNG' : 'Save this view as a PNG';
+  markView();
+  if (updateAddress) syncLink(active);
+  $('notice').hidden = !photo;
+  $('save').disabled = photo;
+  if (!photo) {
+    if (!cameraEdited && currentView === 'perspective') showView('perspective');
+    return;
+  }
+  if ($('error').textContent === photoError) $('error').textContent = '';
+  $('notice').textContent = 'Preparing photo…';
+  try {
+    photos ??= createPhotoView();
+    await photos.load(photoAngle);
+    if (token !== requestedPhoto) return;
+    $('notice').hidden = true;
+    $('save').disabled = false;
+    draw();
+  } catch (error) {
+    if (token !== requestedPhoto) return;
+    preview(false);
+    $('error').textContent = photoError;
+    console.error(error);
+  }
+}
+function setNight(on, updateAddress = true) {
+  if (on && !street) {
+    street = streetScene();
+    street.environment = studioEnvironment(true);
+    scene.add(street.world, street.lights);
+  }
+  if (street) {
+    street.lights.visible = street.world.visible = on;
+    scene.environment = on ? street.environment : daylight;
+    scene.background = on ? null : studioBackdrop;
+    streetExposure.value = on ? 0.115 : 1;
+    key.color.set(on ? 0xffbd79 : 0xfffaf3);
+    key.intensity = on ? 0.56 : 1.02;
+    rim.color.set(on ? 0x80baff : 0xe6eeff);
+    rim.intensity = on ? 0.62 : 0.85;
+    car.userData.lightsOn(on);
+    renderer.shadowMap.needsUpdate = true;
+  }
+  const reframe =
+    nightMode !== on &&
+    !cameraEdited &&
+    !controls.autoRotate &&
+    !photoMode &&
+    currentView === 'perspective';
+  nightMode = on;
+  if (reframe) showView('perspective');
+  $('night').setAttribute('aria-pressed', on);
+  $('stage').classList.toggle('night', on);
+  if (updateAddress) syncLink(active);
+  draw();
+}
+function setCutout(on, updateAddress = true) {
+  cutout = on;
+  $('stage').classList.toggle('cutout', on);
+  $('cutout').setAttribute('aria-pressed', on);
+  $('save').title =
+    photoMode && on ? 'Save the whole car as a transparent PNG' : 'Save this view as a PNG';
+  if (updateAddress) syncLink(active);
+  draw();
+}
+$('cutout').onclick = () => setCutout(!cutout);
+$('night').onclick = () => setNight(!nightMode);
+$('three').onclick = () => {
+  if (photoMode) preview(false);
+};
+$('photo').onclick = () => {
+  if (!photoMode) preview(true, photoAngle);
+};
 function showView(name, keepDirection = false) {
   currentView = name;
+  if (!keepDirection) cameraEdited = false;
   const direction = keepDirection
     ? camera.position.clone().sub(controls.target)
-    : new T.Vector3(...views[name]);
+    : new T.Vector3(...(nightMode && name === 'perspective' ? [-1, 0.14, 1.58] : views[name]));
   const cabin = name === 'cabin';
   if (cabin) setRoof(true);
   controls.target.set(cabin ? -0.066 : 0, cabin ? 0.82 : 0.62, 0);
@@ -275,7 +421,7 @@ function showView(name, keepDirection = false) {
   controls.minDistance = 1.6;
   controls.maxDistance = Math.max(16, distance * 2);
   controls.update();
-  mark('#views button', document.querySelector('[data-view="' + name + '"]'));
+  markView();
   draw();
 }
 new ResizeObserver(() => {
@@ -288,11 +434,17 @@ new ResizeObserver(() => {
   showView(currentView, camera.position.length() > 0);
 }).observe($('stage'));
 controls.addEventListener('change', draw);
-controls.addEventListener('start', () => spin(false));
-for (const btn of $('views').children)
+controls.addEventListener('start', () => {
+  cameraEdited = true;
+  spin(false);
+});
+for (const btn of document.querySelectorAll('#views [data-view]'))
   btn.onclick = () => {
+    if (photoMode) return preview(true, btn.dataset.view);
     spin(false);
+    if (photoAngles.includes(btn.dataset.view)) photoAngle = btn.dataset.view;
     showView(btn.dataset.view);
+    syncLink(active);
   };
 $('spin').onclick = () => spin(!controls.autoRotate);
 function expand() {
@@ -306,6 +458,15 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && document.querySelector('.full')) expand();
 });
 canvas.onkeydown = (e) => {
+  if (photoMode) {
+    if (zoomPhoto.key(e)) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const i = photoAngles.indexOf(photoAngle) + (e.key === 'ArrowLeft' ? -1 : 1);
+      preview(true, photoAngles[(i + photoAngles.length) % photoAngles.length]);
+    }
+    return;
+  }
   const dir = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
   switch (e.key) {
     case 'ArrowLeft':
@@ -332,6 +493,7 @@ canvas.onkeydown = (e) => {
   }
   e.preventDefault();
   spin(false);
+  cameraEdited = true;
   camera.position.setFromSpherical(dir.makeSafe()).add(controls.target);
   controls.update();
 };
@@ -370,14 +532,20 @@ palette.forEach((hex) => {
   button.title = hex;
   button.setAttribute('aria-label', 'Paint ' + hex);
   button.style.background = hex;
-  button.onclick = () => colour(hex);
+  button.onclick = () => {
+    colour(hex);
+    syncLink(active);
+  };
   $('swatches').append(button);
 });
 $('tint').oninput = (e) => colour(e.target.value);
+$('tint').onchange = () => syncLink(active);
+let selectedFinish = 'gloss';
 function finish(btn) {
+  selectedFinish = btn.textContent.trim().toLowerCase();
   mark('#finishes button', btn);
   const [roughness, clearcoat] = { Gloss: [0.21, 0.62], Satin: [0.46, 0.21], Matte: [0.87, 0] }[
-    btn.textContent
+    btn.textContent.trim()
   ];
   for (const mat of [paint, details, stripedPaint]) {
     mat.roughness = roughness;
@@ -386,7 +554,11 @@ function finish(btn) {
   }
   draw();
 }
-for (const btn of $('finishes').children) btn.onclick = () => finish(btn);
+for (const btn of $('finishes').children)
+  btn.onclick = () => {
+    finish(btn);
+    syncLink(active);
+  };
 // Limit the number of texels as well as the longest edge. Canvas pixels,
 // GPU storage and mip levels all coexist during an upload.
 const smallDevice = navigator.deviceMemory <= 4 || /iPhone|iPad/.test(navigator.userAgent);
@@ -421,6 +593,7 @@ const designSlugs = {
   original: 'original',
   white: 'alpine-white',
   black: 'alpine-black',
+  dusk: 'alpine-dusk',
   stripe: 'red-stripe',
 };
 function selectedDesign() {
@@ -429,22 +602,40 @@ function selectedDesign() {
     Object.keys(designSlugs).find((name) => designSlugs[name] === value || name === value) || 'white'
   );
 }
+function defaultPaint(name) {
+  if (name === 'original' || name === 'stripe') return palette[0];
+  return name === 'white' ? '#f4f4f6' : '#050505';
+}
 function linkForDesign(name) {
   const url = new URL(location.href);
   if (url.pathname.endsWith('/')) url.pathname += 'index.html';
-  if (name === 'upload') url.searchParams.delete('design');
-  else url.searchParams.set('design', designSlugs[name]);
+  // Omit defaults, so existing single-design links retain their short form.
+  const tint = $('tint').value;
+  const settings = {
+    design: designSlugs[name],
+    mode: photoMode && 'photo',
+    view: photoMode ? photoAngle : currentView !== 'perspective' && currentView,
+    night: nightMode && '1',
+    cutout: photoMode && cutout && '1',
+    roof: !photoMode && roofOpen && currentView !== 'cabin' && 'open',
+    finish: selectedFinish !== 'gloss' && selectedFinish,
+    colour: name !== 'upload' && tint !== defaultPaint(name) && tint.slice(1),
+  };
+  for (const [key, value] of Object.entries(settings)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
   return url;
 }
 const copyButton = $('copy-link');
 const copyLabel = copyButton.querySelector('span');
 let copyTimer;
 copyButton.onclick = async () => {
+  const url = linkForDesign(active);
   const link =
     location.protocol === 'file:'
-      ? new URL('https://charliemorris56.github.io/WrapStudio/index.html')
-      : linkForDesign(active);
-  link.searchParams.set('design', designSlugs[active]);
+      ? new URL('https://charliemorris56.github.io/WrapStudio/index.html' + url.search)
+      : url;
   try {
     await navigator.clipboard.writeText(link.href);
     copyLabel.textContent = 'Copied';
@@ -454,7 +645,7 @@ copyButton.onclick = async () => {
     window.prompt('Copy this design link', link.href);
   }
 };
-function design(name, updateAddress = true) {
+function syncLink(name, updateAddress = true) {
   const url = linkForDesign(name);
   copyButton.hidden = name === 'upload';
   copyLabel.textContent = 'Copy link';
@@ -467,6 +658,8 @@ function design(name, updateAddress = true) {
       if (location.protocol !== 'file:') throw error;
     }
   }
+}
+function design(name, updateAddress = true) {
   active = name;
   mark('#library button', document.querySelector('[data-wrap="' + name + '"]'));
   $('custom').hidden = !custom;
@@ -481,51 +674,41 @@ function design(name, updateAddress = true) {
     colour(custom.base);
     updateTexture();
   } else if (name === 'original' || name === 'stripe') {
-    colour(palette[0]);
+    colour(defaultPaint(name));
     applyMap(null, 'tile');
   } else {
-    colour(name === 'white' ? '#f4f4f6' : '#050505');
+    colour(defaultPaint(name));
     if (!art) {
-      art = texture(alpineWrap(name === 'black', textureLimit));
+      art = texture(alpineWrap(name !== 'white', textureLimit, name === 'dusk'));
       art.userData.design = name;
     }
     applyMap(art, 'alpine');
   }
+  syncLink(name, updateAddress);
 }
 function loadDesigns() {
   for (const btn of $('library').children) {
     const name = btn.dataset.wrap;
     btn.onclick = () => design(name);
     if (name === 'original') continue;
-    const preview = name === 'stripe' ? stripePreview() : alpineWrap(name === 'black');
-    btn.firstChild.style.background = 'center / cover url(' + preview.toDataURL() + ')';
+    const preview =
+      name === 'stripe' ? stripePreview() : alpineWrap(name !== 'white', 260, name === 'dusk');
+    btn.querySelector('i').style.background = 'center / cover url(' + preview.toDataURL() + ')';
   }
 }
 // Composite transparent artwork over the paint colour in linear space.
 // Restrict decals to side panels or bonnet before applying image transforms.
 const projection = { value: 0 };
-paint.onBeforeCompile = (shader) => {
-  shader.uniforms.projection = projection;
-  shader.vertexShader =
-    'varying vec3 panelPosition;\n' +
-    shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\npanelPosition = position;',
-    );
-  shader.fragmentShader =
-    'varying vec3 panelPosition; uniform int projection;\n' +
-    shader.fragmentShader
-      .replace(
-        '#include <map_fragment>',
-        `
-      #ifdef USE_MAP
-        vec4 layer=texture2D(map,vMapUv,-0.35);
+// Both cameras sample the same print and use the same placement masks.
+const samplePrint = `
+  vec4 wrapLayer(sampler2D inkTexture, vec2 sampleUV, vec3 panelPosition, int projection) {
+        vec4 layer=texture2D(inkTexture,sampleUV,-0.35);
         // Leave the sky transparent so the base paint remains adjustable.
         if(projection==3) layer.a*=1.-smoothstep(.77,1.,min(layer.r,min(layer.g,layer.b)));
         if(projection==4) {
           // Recover contrast lost when the fine linework is filtered for the
           // current screen size. Use the adjacent mip level to limit aliasing.
-          vec3 localMean=texture2D(map,vMapUv,.85).rgb;
+          vec3 localMean=texture2D(inkTexture,sampleUV,.85).rgb;
           layer.rgb=clamp(layer.rgb+.38*(layer.rgb-localMean),0.,1.);
           layer.a*=smoothstep(.0004,.0045,max(layer.r,max(layer.g,layer.b)));
         }
@@ -540,11 +723,32 @@ paint.onBeforeCompile = (shader) => {
           layer.a*=1.-corner*max(outer*shoulder,lower);
         }
         if(projection==1 || projection==2){
-          if(any(lessThan(vMapUv,vec2(0.))) || any(greaterThan(vMapUv,vec2(1.)))) layer.a=0.;
+          if(any(lessThan(sampleUV,vec2(0.))) || any(greaterThan(sampleUV,vec2(1.)))) layer.a=0.;
           vec3 p=panelPosition;
           if(projection==1) layer.a*=smoothstep(.62,.75,abs(p.z));
           if(projection==2) layer.a*=smoothstep(.49,.57,p.y)*(1.-smoothstep(.46,.56,abs(p.z)))*step(p.x,-.81);
         }
+    return layer;
+  }
+`;
+paint.onBeforeCompile = (shader) => {
+  shader.uniforms.projection = projection;
+  shader.uniforms.streetExposure = streetExposure;
+  shader.vertexShader =
+    'varying vec3 panelPosition;\n' +
+    shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\npanelPosition = position;',
+    );
+  shader.fragmentShader =
+    'varying vec3 panelPosition; uniform int projection; uniform float streetExposure;\n' +
+    samplePrint +
+    shader.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        `
+      #ifdef USE_MAP
+        vec4 layer=wrapLayer(map,vMapUv,panelPosition,projection);
         diffuseColor.rgb=mix(diffuseColor.rgb,layer.rgb,layer.a);
       #endif
     `,
@@ -558,7 +762,7 @@ paint.onBeforeCompile = (shader) => {
           // Reduce glare over the print while preserving the finish on black.
           float ink=smoothstep(.002,.095,max(layer.r,max(layer.g,layer.b)));
           vec3 printLight=diffuseColor.rgb*vec3(1.,.96,.96);
-          outgoingLight=mix(outgoingLight,printLight,.14+.44*ink);
+          outgoingLight=mix(outgoingLight,printLight,streetExposure*(.14+.44*ink));
         }
       #endif
       #include <opaque_fragment>
@@ -697,11 +901,15 @@ $('remove').onclick = () => {
 };
 $('reset').onclick = () => {
   clearCustom();
+  preview(false, 'side', false);
+  photoAngle = 'side';
+  setCutout(false, false);
+  setNight(false, false);
   setRoof(false);
-  design('white');
   finish($('finishes').firstElementChild);
   spin(false);
   showView('perspective');
+  design('white');
   document.querySelector('aside').scrollTop = 0;
   window.scrollTo(0, 0);
 };
@@ -709,10 +917,15 @@ $('save').onclick = () => {
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
   const pixels = Math.min(3200, renderer.capabilities.maxTextureSize);
-  const filename = 'boxster-' + active + (roofOpen ? '-open' : '') + '.png';
+  const angle = photoMode ? '-photo-' + photoAngle : roofOpen ? '-open' : '';
+  const transparent = photoMode && cutout;
+  const filename =
+    'boxster-' + active + angle + (nightMode ? '-night' : '') + (transparent ? '-cutout' : '') + '.png';
   try {
-    renderer.setDrawingBufferSize(w, h, pixels / Math.max(w, h));
-    renderer.render(scene, camera);
+    if (transparent)
+      renderer.setDrawingBufferSize(pixels, photoAngle === 'side' ? pixels / 2 : pixels, 1);
+    else renderer.setDrawingBufferSize(w, h, pixels / Math.max(w, h));
+    renderPreview(true);
     canvas.toBlob((blob) => {
       if (!blob) {
         $('error').textContent = 'Unable to save this preview.';
@@ -730,12 +943,36 @@ $('save').onclick = () => {
   }
 };
 window.addEventListener('load', () => {
+  const query = new URLSearchParams(location.search);
+  const photo = query.get('mode') === 'photo';
+  const angle = query.get('view');
+  photoMode = photo;
+  if (photo && photoAngles.includes(angle)) photoAngle = angle;
+  if (photo && query.get('cutout') === '1') setCutout(true, false);
+  if (query.get('night') === '1') setNight(true, false);
   if (Object.values(alpineImages).every((image) => image.naturalWidth)) {
     loadDesigns();
-    design(selectedDesign(), new URL(location.href).searchParams.has('design'));
+    design(selectedDesign(), false);
   } else {
     design('original');
     $('error').textContent = 'Alpine images could not be loaded. Reload the page to retry.';
   }
+  const tint = query.get('colour');
+  if (/^[0-9a-f]{6}$/i.test(tint)) colour('#' + tint);
+  const surface = [...$('finishes').children].find(
+    (btn) => btn.textContent.trim().toLowerCase() === query.get('finish'),
+  );
+  if (surface) finish(surface);
+  if (!photo) {
+    if (query.get('roof') === 'open') setRoof(true);
+    if (Object.hasOwn(views, angle)) {
+      showView(angle);
+      if (photoAngles.includes(angle)) photoAngle = angle;
+    }
+  }
+  syncLink(active, query.has('design'));
+  previewReady = true;
   $('notice').hidden = true;
+  if (photo) preview(true, photoAngle, false);
+  else draw();
 });

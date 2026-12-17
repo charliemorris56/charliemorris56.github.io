@@ -19,7 +19,7 @@
     <header>
       <div class="brand"><img src="mark.svg" alt="" />Wrap Studio</div>
       <div class="actions">
-        <button id="theme" aria-label="Light mode" title="Switch to light mode" aria-pressed="true">
+        <button id="theme" aria-label="Dark interface" title="Switch to light mode" aria-pressed="true">
           <svg class="moon"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z" /></svg>
           <svg class="sun">
             <circle cx="12" cy="12" r="4" />
@@ -48,7 +48,32 @@
           <p>2009 <span>·</span> 987.2</p>
         </div>
         <div class="tools">
-          <button id="roof" aria-pressed="false">
+          <div class="preview-mode" role="group" aria-label="Preview mode">
+            <button id="three" aria-pressed="true">
+              <svg><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10" /></svg>3D
+            </button>
+            <button id="photo" aria-pressed="false">
+              <svg>
+                <path d="M4 6h4l2-3h4l2 3h4q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Z" />
+                <circle cx="12" cy="13" r="4" /></svg
+              >Photo
+            </button>
+          </div>
+          <button id="night" aria-pressed="false" title="Preview under street lights">
+            <svg>
+              <path d="M5 21V7a5 5 0 0 1 10 0M10 11c0-5 10-5 10 0Zm5 3v3m-4-3-2 3m10-3 2 3M2 21h6" />
+            </svg>
+            Night
+          </button>
+          <button
+            id="cutout"
+            aria-pressed="false"
+            title="Hide the background and save a transparent PNG"
+          >
+            <svg><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 12h8m-4-4v8" /></svg>
+            Cutout
+          </button>
+          <button id="roof" aria-pressed="false" aria-label="Lower roof" title="Lower roof">
             <svg>
               <path d="M2 17h20M3 14l4-5h10l4 5" />
               <path class="arrow" d="M12 2v11m-3-3 3 3 3-3" />
@@ -63,14 +88,23 @@
           </button>
         </div>
         <div id="views" role="group" aria-label="Camera views">
-          <button data-view="perspective" aria-pressed="true">
-            <svg><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10" /></svg>3D
+          <button data-view="perspective" aria-pressed="true" title="Front three-quarter view">
+            Angle
           </button>
           <button data-view="front">Front</button>
           <button data-view="side">Side</button>
           <button data-view="rear">Rear</button>
           <button data-view="top">Top</button>
           <button data-view="cabin" title="Lower the roof and view the interior">Cabin</button>
+          <div id="photo-zoom" role="group" aria-label="Photo zoom">
+            <button id="zoom-out" title="Zoom out" aria-label="Zoom out">
+              <svg><path d="M5 12h14" /></svg>
+            </button>
+            <button id="fit" title="Fit photo" aria-label="Fit photo">100%</button>
+            <button id="zoom-in" title="Zoom in" aria-label="Zoom in">
+              <svg><path d="M5 12h14m-7-7v14" /></svg>
+            </button>
+          </div>
         </div>
         <div class="hint">
           <svg><path d="M8 8a4 4 0 0 1 8 0v8a4 4 0 0 1-8 0ZM12 7v3" /></svg>Drag to rotate
@@ -94,9 +128,18 @@
           </div>
           <div id="library">
             <button data-wrap="original"><i></i>Original</button>
-            <button data-wrap="white" aria-pressed="true"><i></i>Alpine White</button>
-            <button data-wrap="black"><i></i>Alpine Black</button>
-            <button data-wrap="stripe"><i></i>Red Stripe</button>
+            <button data-wrap="white" aria-pressed="true">
+              <i></i><span>Alpine <span>White</span></span>
+            </button>
+            <button data-wrap="black">
+              <i></i><span>Alpine <span>Black</span></span>
+            </button>
+            <button data-wrap="dusk" title="Alpine Black with blue shadows and warm snow highlights">
+              <i></i><span>Alpine <span>Dusk</span></span>
+            </button>
+            <button data-wrap="stripe">
+              <i></i><span>Red <span>Stripe</span></span>
+            </button>
           </div>
           <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
           <button id="upload">
@@ -156,6 +199,10 @@
     <script src="cabin.js"></script>
     <script src="boxster.js"></script>
     <script src="red-stripe.js"></script>
+    <script src="photo-masks.js"></script>
+    <script src="photo-view.js"></script>
+    <script src="night-sky.js"></script>
+    <script src="street.js"></script>
     <script src="studio.js"></script>
   </body>
 </html>

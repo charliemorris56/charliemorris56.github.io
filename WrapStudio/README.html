@@ -20,7 +20,7 @@
     <header>
       <a class="brand" href="index.html"><img src="mark.svg" alt="" />Wrap Studio</a>
       <div class="actions">
-        <button id="theme" aria-label="Light mode" title="Switch to light mode" aria-pressed="true">
+        <button id="theme" aria-label="Dark interface" title="Switch to light mode" aria-pressed="true">
           <svg class="moon"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z" /></svg>
           <svg class="sun">
             <circle cx="12" cy="12" r="4" />
@@ -34,59 +34,100 @@
     </header>
     <main class="guide-content">
       <p class="eyebrow">PORSCHE BOXSTER · 2009 · 987.2</p>
-      <h1>Make it yours.</h1>
-      <p class="intro">Try a new look on the Boxster, then save a picture of your favourite wrap.</p>
+      <h1>Preview a wrap</h1>
+      <p class="intro">
+        Pick a design, see it on the car and compare it under different lights. Open either example to
+        try it.
+      </p>
+
+      <nav class="examples" aria-label="Example previews">
+        <a href="index.html?design=alpine-dusk&amp;mode=photo&amp;view=side">
+          <img
+            src="guide-photo.webp"
+            width="800"
+            height="460"
+            alt="Blue and gold peaks on the black Boxster in profile"
+          />
+          <span>Alpine Dusk · Photo <b aria-hidden="true">↗</b></span>
+        </a>
+        <a href="index.html?design=alpine-white&amp;night=1">
+          <img
+            src="guide-night.webp"
+            width="800"
+            height="460"
+            alt="White Boxster parked under street lamps by the water"
+          />
+          <span>Alpine White · Night <b aria-hidden="true">↗</b></span>
+        </a>
+      </nav>
 
       <section>
-        <h2>Try a wrap</h2>
+        <h2>Choose a design</h2>
+        <p>
+          Start with the black <strong>Original</strong>, try <strong>Red Stripe</strong>, or compare the
+          three Alpine designs. <strong>Alpine Black</strong> keeps the monochrome landscape and red sun.
+          <strong>Alpine Dusk</strong> adds blue shadows and warm light on the peaks. Pick a base colour
+          and switch between gloss, satin and matte to see how the reflections change.
+        </p>
+      </section>
+
+      <section>
+        <h2>Try your own artwork</h2>
         <ol>
           <li>
-            Choose <strong>Original</strong> for the black car, or start with
-            <strong>Alpine White</strong>, <strong>Alpine Black</strong> or <strong>Red Stripe</strong>.
-            Use <strong>Copy link</strong> to share the selected design. Uploaded images stay on your
-            device.
+            Choose <strong>Upload image</strong> or drop a PNG, JPG or WebP onto the page. Transparent
+            areas show the base colour.
           </li>
           <li>
-            Select <strong>Upload image</strong> to try a PNG, JPEG or WebP. Transparent areas reveal the
-            paint underneath.
+            Use <strong>Repeat</strong> for a pattern, <strong>Both sides</strong> for a door graphic or
+            <strong>Bonnet</strong> for a print on the front.
           </li>
           <li>
-            Pick <strong>Repeat</strong> for a pattern, <strong>Both sides</strong> for a door graphic or
-            <strong>Bonnet</strong> for front artwork. Adjust scale, rotation and position.
-          </li>
-          <li>
-            Drag to rotate the car. Scroll or pinch to zoom, or choose a camera view.
-            <strong>Cabin</strong> lowers the roof to show the red interior.
-          </li>
-          <li>
-            Compare gloss, satin and matte finishes. Press <strong>Save image</strong> to download a PNG
-            up to 3,200 pixels on its longest edge.
+            Set the scale, rotation and position. For a door graphic, use the side view. For the bonnet,
+            try the front photo or the top view in 3D.
           </li>
         </ol>
       </section>
 
       <section>
-        <h2>Set the mood</h2>
+        <h2>Inspect the fit</h2>
         <p>
-          The moon and sun button switches between dark and light mode. The setting is remembered by your
-          browser. Dark mode is on by default.
+          <strong>3D</strong> lets you drag to rotate and scroll or pinch to zoom. Pick
+          <strong>Cabin</strong> to lower the black roof and see the red interior.
+        </p>
+        <p>
+          <strong>Photo</strong> shows the same wrap on the front, side or rear cutout. Click or tap a
+          detail to zoom, drag to pan and tap again to fit the car. You can also pinch, scroll or use the
+          zoom buttons. With the preview focused, left and right switch photos, + and − zoom, and 0 fits
+          the car.
+        </p>
+        <p>
+          <strong>Night</strong> switches on street lighting in either view. The sun and moon button in
+          the header changes the editor theme separately.
         </p>
       </section>
 
       <section>
-        <h2>Your images stay private</h2>
+        <h2>Save or share</h2>
         <p>
-          Uploaded artwork stays in your browser. Save a preview before resetting or reloading the page,
-          as these clear the current design.
+          <strong>Save image</strong> downloads the current view as a PNG up to 3,200 pixels on its
+          longest edge. In Photo mode, turn on <strong>Cutout</strong> to save the whole car with a
+          transparent background, even when zoomed in.
+        </p>
+        <p>
+          <strong>Copy link</strong> shares a built-in design with the selected view preset, lighting,
+          colour and finish. For a custom angle or an uploaded image, save a PNG. Uploads stay in your
+          browser and are cleared when you reset, reload or leave the page.
         </p>
       </section>
 
       <section>
-        <h2>About the model</h2>
+        <h2>About the preview</h2>
         <p>
-          The body is a 3D approximation based on owner photographs and Porsche's published 2009
-          dimensions. The 19-inch wheels are an estimate based on the photographs. The preview is
-          intended for comparing wrap designs, not making cutting templates.
+          The 3D body follows the 2009 Boxster dimensions. The wheel size is estimated from owner photos.
+          Photo mode uses AI-assisted cutouts of those photos with the backgrounds removed, reflections
+          cleaned up and registration replaced. Lighting and wrap placement are estimates. Use measured
+          panel templates for vinyl production.
         </p>
       </section>
 
@@ -103,7 +144,7 @@
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         themeButton.setAttribute('aria-pressed', String(dark));
         themeButton.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
-        themeButton.setAttribute('aria-label', dark ? 'Light mode' : 'Dark mode');
+
         try {
           localStorage.setItem('boxster-theme', dark ? 'dark' : 'light');
         } catch {}

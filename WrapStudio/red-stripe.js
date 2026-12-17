@@ -74,6 +74,7 @@ function racingMaterial(base, pillar = false) {
   const mat = base.clone();
   mat.customProgramCacheKey = () => (pillar ? 'stripe-pillar' : 'stripe-body');
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.streetExposure = streetExposure;
     shader.vertexShader =
       'varying vec3 racePosition;\n' +
       shader.vertexShader.replace(
@@ -85,6 +86,7 @@ function racingMaterial(base, pillar = false) {
       : 'max(doorGraphics(racePosition),max(noseGraphics(racePosition),rearGraphics(racePosition)))';
     shader.fragmentShader =
       'varying vec3 racePosition;\n' +
+      'uniform float streetExposure;\n' +
       racingGraphics +
       shader.fragmentShader
         .replace(
@@ -98,7 +100,7 @@ function racingMaterial(base, pillar = false) {
         .replace(
           '#include <opaque_fragment>',
           `
-        outgoingLight=mix(outgoingLight,pigment,.31*coverage);
+        outgoingLight=mix(outgoingLight,pigment,.31*coverage*streetExposure);
         #include <opaque_fragment>
       `,
         );

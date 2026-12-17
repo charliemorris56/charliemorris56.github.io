@@ -2,17 +2,21 @@
 
 [Open Wrap Studio](https://charliemorris56.github.io/WrapStudio/index.html) to preview a design on a 2009 Porsche Boxster 987.2 in your browser.
 
+[Read the guide](https://charliemorris56.github.io/WrapStudio/README.html) · [Try Alpine Dusk in Photo mode](https://charliemorris56.github.io/WrapStudio/index.html?design=alpine-dusk&mode=photo&view=side) · [See Alpine White at night](https://charliemorris56.github.io/WrapStudio/index.html?design=alpine-white&night=1)
+
 ## Try a wrap
 
-1. Choose **Original**, **Alpine White**, **Alpine Black** or [Red Stripe](https://charliemorris56.github.io/WrapStudio/index.html?design=red-stripe). Use **Copy link** to share the selected design. Uploaded images stay on your device.
-2. Select **Upload image** to try a PNG, JPEG or WebP. Transparent areas reveal the base colour.
-3. Use **Repeat** for a pattern, **Both sides** for a door graphic or **Bonnet** for artwork on the front. Adjust the scale, rotation and position.
-4. Compare gloss, satin and matte finishes. Drag to rotate, scroll or pinch to zoom, or pick a camera view. **Cabin** lowers the roof to show the red interior.
-5. Select **Save image** to download the current view as a PNG up to 3,200 pixels on its longest edge.
+1. Start with **Original**, **Alpine White**, **Alpine Black**, **Alpine Dusk** or **Red Stripe**. Dusk adds blue shadows and warm peaks to the black Alpine artwork. All three Alpine prints include cloud streaks on the front, rear and side suns.
+2. To try your own artwork, choose **Upload image** or drop a PNG, JPEG or WebP onto the page. Transparent areas reveal the base colour.
+3. Select **Repeat** for a pattern, **Both sides** for a door graphic or **Bonnet** for front artwork. Adjust scale, rotation and position. Compare gloss, satin and matte finishes.
+4. Use **3D** to orbit the car, inspect the top or lower the black roof. **Photo** places the same design on the front, side and rear photo cutouts. Click a detail to zoom and drag to pan. You can also scroll, pinch or use the zoom controls.
+5. Switch on **Night** to compare the wrap under warm street lamps and cool fill light. The moon and sun button in the header controls the editor theme independently. The browser remembers this choice when local storage is available.
 
-The moon and sun button switches the editor and preview background between light and dark. The browser remembers this preference when local storage is available. The car lighting stays the same in both modes.
+## Save and share
 
-Uploaded artwork stays in the browser. Save a preview before resetting or reloading, as either action clears the current design.
+- **Save image** downloads the current view as a PNG up to 3,200 pixels on its longest edge. In **Photo** mode, turn on **Cutout** to save the whole car against transparency, regardless of zoom.
+- **Copy link** reopens a built-in design with its view preset, lighting, colour, finish and applicable roof or cutout settings. Manual zoom and orbit positions stay local.
+- Uploaded artwork stays in the browser. Save a PNG before resetting, reloading or leaving the editor.
 
 ## Run locally
 
@@ -29,7 +33,11 @@ The model measures 4,342 mm long, 1,801 mm wide across the body and 1,292 mm hig
 - `cabin.js` creates the right-hand-drive interior, instruments and red leather seats.
 - `art.js` lays out the built-in designs using artwork from `alpine-images.js`.
 - `red-stripe.js` draws the racing stripes on the body and windscreen pillars. The fabric roof stays black for every design.
-- `studio.js` handles rendering, image placement, camera controls, themes and export.
+- `street.js` builds a night scene with road reflections, warm and cool lights and the waterfront backdrop in `night-sky.js`.
+- `photo-view.js` maps the artwork onto a calibrated surface for each photo. `photo-masks.js` separates painted panels, trim and lamps. `photo-images.js` loads on the first photo request.
+- `studio.js` shares print placement between the model and photos and handles the camera, themes, links and export.
 - `studio.css` defines the responsive editor and theme colours.
+
+The owner supplied the three car photos. AI-assisted cutouts remove their backgrounds, clean up reflections and replace the registration. The waterfront backdrop was generated for this preview. The [Flat Six Classics 2009 Boxster gallery](https://www.flatsixclassics.co.uk/listings/porsche-987-2-boxster-2-9-2009/) provided additional visual reference. Photo proportions, vinyl placement and lighting are approximate.
 
 The bundled Three.js code is distributed under its [MIT licence](vendor/three.LICENSE.txt).

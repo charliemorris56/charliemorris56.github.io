@@ -293,13 +293,10 @@ function createBoxster(paint) {
   }
   // Unfold the flanks and bumpers down from the upper body. Repeat distance
   // stays in world units, independent of the uploaded image resolution.
-  const bodyUV = (p, u, v) => [
-    p.x,
-    -p.z -
-      Math.sign(p.z) *
-        Math.max(0, Math.abs(v * 4 - 2) - 1) *
-        (shoulder(mix(front, rear, u)) - sill(mix(front, rear, u))),
-  ];
+  function flankUV(p, station) {
+    return [p.x, -p.z - Math.sign(p.z) * Math.max(0, shoulder(station) - p.y)];
+  }
+  const bodyUV = (p, u, v) => (Math.abs(v * 4 - 2) > 1 ? flankUV(p, mix(front, rear, u)) : [p.x, -p.z]);
   // Align the cockpit opening with the side window seals and rear bulkhead.
   const subdivisions = 2;
   const nx = 560 * subdivisions,
@@ -401,6 +398,15 @@ function createBoxster(paint) {
     return endPoint(x, q, mix(p.y, bottom, t), offset, p);
   }
   const endUV = (x, p, q) => [endShape(x, q) + Math.sign(x) * (surface(x, q).y - p.y), -p.z];
+  // Photo landmarks use the same wrap distance as the corresponding body
+  // panels. Unroll the film once it turns from the lid down the bumper.
+  car.userData.photoRepeat = (p, view) => {
+    if (view === 'side') return flankUV(p, p.x);
+    const station = view === 'front' ? front : rear;
+    const q = Math.min(1, Math.abs(p.z) / width(station));
+    const t = smooth(surface(station, q).y - p.y, -0.032, 0.048);
+    return [mix(p.x, endUV(station, p, q)[0], t), -p.z];
+  };
   // Each opening has a shared spline for the hole in the skin, reveal and
   // grille. Coordinates are transverse station and height in metres.
   function duct(coords, centreQ, centreY) {
@@ -1034,6 +1040,21 @@ function createBoxster(paint) {
   }
   const ruby = reflectorSheet(true),
     prism = reflectorSheet(false);
+  // The position lights, dipped beams and rear clusters illuminate at night.
+  // Reverse lights and the high brake strip stay off on a parked car.
+  const reverseLens = prism.clone(),
+    brakeLens = ruby.clone();
+  car.userData.lamps = [];
+  car.userData.lightsOn = (on) => {
+    glass.emissive.setHex(on ? 0xd5eaff : 0);
+    glass.emissiveIntensity = on ? 3 : 1;
+    ruby.emissive.setHex(on ? 0xff0b04 : 0x56000b);
+    ruby.emissiveIntensity = on ? 1.45 : 1;
+    ruby.emissiveMap = on ? ruby.map : null;
+    ruby.needsUpdate = true;
+    prism.emissive.setHex(on ? 0xc9ddff : 0x656266);
+    brakeLens.emissiveIntensity = reverseLens.emissiveIntensity = on ? 0.16 : 1;
+  };
   const garnet = material(0x6e020b, 0.21, 0.2);
   // Upper and lower rim measurements on the curved rear quarter. Bow is the
   // convexity of the lens between those two edges, greatest above the bumper.
@@ -1102,6 +1123,7 @@ function createBoxster(paint) {
       patch(112, 32, (u, v) => optic(u, v, 0.019 * (1 - v * v)), primary ? glass : reflector);
       curve((t) => optic(t, 0.76, 0.008), 0.0017, reflector);
       if (primary) {
+        car.userData.lamps.push({ type: 'beam', point: optic(0, 0, 0.061) });
         curve((t) => optic(t, 0.67, 0.011), 0.0016, chrome);
         curve((t) => optic(0.76 + 0.39 * t, 0.71, 0.011), 0.0011, light);
       } else oval(optic(0, 0, 0.02), [0.012, 0.012, 0.012], white);
@@ -1157,6 +1179,7 @@ function createBoxster(paint) {
     ];
     inset(runningLight, (u, v) => bumper(u, v, -0.007), prism, black, 0.005);
     inset(runningLight, (u, v) => bumper(u, v, -0.002), cover, chrome, 0.0018);
+    car.userData.lamps.push({ type: 'running', point: bumper(0.72, 0.356, 0.015) });
     for (const q of [0.609, 0.668, 0.727, 0.786, 0.845]) {
       const y = 0.352 + (q - 0.6) * 0.143;
       curve(
@@ -1182,6 +1205,7 @@ function createBoxster(paint) {
       );
     }
     patch(144, 56, tail, ruby);
+    car.userData.lamps.push({ type: 'tail', point: tail(0.44, 0.36, 0.034) });
     // The return behind the rubber gasket closes the joint from every angle.
     for (const border of [(t) => tail(t, 0), (t) => tail(t, 1), (t) => tail(0, t)]) {
       patch(
@@ -1204,7 +1228,7 @@ function createBoxster(paint) {
       const bandWidth = (0.223 + 0.097 * u ** 3) * (1 - u ** 11);
       return tail(t, bottom - (1 - v) * bandWidth, 0.0021);
     };
-    patch(128, 20, reverse, prism);
+    patch(128, 20, reverse, reverseLens);
     for (const v of [0, 1]) curve((t) => reverse(t, v), 0.0015, garnet);
     // The quarter-panel shut line runs into the leading tip of the tail lamp.
     line(
@@ -1295,7 +1319,7 @@ function createBoxster(paint) {
   };
   patch(80, 24, brakeBar, paint, (p) => [p.x, -p.z]);
   curve((t) => brakeBar(t, 0.76), 0.009, black);
-  curve((t) => brakeBar(0.055 + 0.89 * t, 0.76).add(V(0.006, 0.003, 0)), 0.0053, ruby);
+  curve((t) => brakeBar(0.055 + 0.89 * t, 0.76).add(V(0.006, 0.003, 0)), 0.0053, brakeLens);
   // The two extraction slots follow the rolled lower lip of the bumper,
   // either side of a separate dark recess around the central tailpipe.
   patch(
