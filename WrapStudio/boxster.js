@@ -9,11 +9,268 @@ const boxsterDimensions = {
   front: { track: 1.486, tyreWidth: 0.235, discRadius: 0.159 },
   rear: { track: 1.522, tyreWidth: 0.265, discRadius: 0.1495 },
 };
+// Share the panel profiles with Photo mode without tessellating a car.
+const boxsterSurface = (() => {
+  const T = THREE,
+    pi = Math.PI,
+    sin = Math.sin;
+  const V = (x, y, z) => new T.Vector3(x, y, z);
+  const mix = T.MathUtils.lerp;
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  const spec = boxsterDimensions;
+  // The end stations are where the upper panels roll into the bumpers.
+  // The plate holder and the exhaust lip mark the limits of the overall length.
+  const rear = 2.119,
+    front = -2.134,
+    axles = [-1.245, -1.245 + spec.wheelbase];
+  const rimRadius = (19 * 0.0254) / 2;
+  const tyreRadius = (axle) => rimRadius + 0.35 * axle.tyreWidth;
+  const axleInfo = (x) => (x < 0 ? spec.front : spec.rear);
+  // X, half width, centre height, wing peak, shoulder
+  const stations = [
+    [front, 0.842, 0.495, 0.504, 0.49],
+    [-2.05, 0.849, 0.551, 0.593, 0.533],
+    [-1.87, 0.863, 0.617, 0.673, 0.61],
+    [-1.58, 0.875, 0.69, 0.777, 0.697],
+    [-1.28, 0.878, 0.741, 0.829, 0.735],
+    [-0.96, 0.866, 0.791, 0.849, 0.733],
+    [-0.68, 0.849, 0.831, 0.853, 0.718],
+    [-0.1, 0.842, 0.854, 0.861, 0.722],
+    [0.44, 0.865, 0.873, 0.88, 0.746],
+    [0.93, 0.887, 0.902, 0.911, 0.763],
+    [1.28, 0.89, 0.894, 0.913, 0.775],
+    [1.65, 0.884, 0.847, 0.869, 0.741],
+    [1.92, 0.874, 0.775, 0.787, 0.671],
+    [rear, 0.855, 0.67, 0.68, 0.601],
+  ];
+  // Natural cubic splines keep the slope and curvature continuous between
+  // sections. A clamped end tangent removes the crease at the bonnet centre.
+  function spline(rows, column, startSlope, endSlope) {
+    const n = rows.length;
+    const x = rows.map((row) => row[0]),
+      y = rows.map((row) => row[column]);
+    const upper = new Float64Array(n),
+      second = new Float64Array(n);
+    const slope = (i) => (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
+    if (startSlope !== undefined) {
+      upper[0] = 0.5;
+      second[0] = (3 * (slope(0) - startSlope)) / (x[1] - x[0]);
+    }
+    for (let i = 1; i < n - 1; i++) {
+      const a = x[i] - x[i - 1],
+        b = x[i + 1] - x[i];
+      const divisor = 2 * (a + b) - a * upper[i - 1];
+      upper[i] = b / divisor;
+      second[i] = (6 * (slope(i) - slope(i - 1)) - a * second[i - 1]) / divisor;
+    }
+    if (endSlope !== undefined)
+      second[n - 1] =
+        ((6 * (endSlope - slope(n - 2))) / (x[n - 1] - x[n - 2]) - second[n - 2]) / (2 - upper[n - 2]);
+    for (let i = n - 2; i >= 0; i--) second[i] -= upper[i] * second[i + 1];
+    return (value) => {
+      let i = 0;
+      while (i < n - 2 && value > x[i + 1]) i++;
+      const d = x[i + 1] - x[i],
+        t = clamp((value - x[i]) / d),
+        s = 1 - t;
+      return (
+        s * y[i] +
+        t * y[i + 1] +
+        (((s * s * s - s) * second[i] + (t * t * t - t) * second[i + 1]) * d * d) / 6
+      );
+    };
+  }
+  const width = spline(stations, 1, 0.056, -0.068),
+    centre = spline(stations, 2, 0.95, -0.75),
+    wing = spline(stations, 3, 1.22, -0.58),
+    shoulder = spline(stations, 4, 0.49, -0.248);
+  const smooth = T.MathUtils.smoothstep;
+  // The bonnet is dished between the raised, rounded wings. The top of the
+  // door rolls out into a nearly vertical skin below the shoulder.
+  const sections = [
+    [0, 0, 0, 0, 0],
+    [0.35, 0.35, 0.04, 0, -0.002],
+    [0.56, 0.56, 0.23, 0, -0.004],
+    [0.7, 0.7, 0.773, 0, 0],
+    [0.79, 0.79, 1, 0, 0],
+    [0.865, 0.865, 1, 0.065, 0],
+    [0.937, 0.94, 1, 0.294, 0],
+    [0.98, 0.99, 1, 0.648, 0],
+    [1, 1, 1, 1, 0],
+  ];
+  const breadth = spline(sections, 1, 1, 0.091),
+    rise = spline(sections, 2, 0, 0),
+    fall = spline(sections, 3, 0, 17),
+    dip = spline(sections, 4, 0, 0);
+  const frontBlend = (x) => smooth(-x, 1.61, -front);
+  const rearBlend = (x) => smooth(x, 1.548, rear);
+  const archGap = 0.034;
+  function sill(x) {
+    const d = Math.abs(x - axles[x < 0 ? 0 : 1]);
+    const r = tyreRadius(axleInfo(x)),
+      arch = r + archGap;
+    const lower = 0.158 + 0.033 * rearBlend(x) + 0.003 * frontBlend(x);
+    const step = smooth(arch + 0.026 - d, 0, 0.026);
+    return mix(lower, r, step) + Math.sqrt(Math.max(0, arch * arch - d * d));
+  }
+  function endShape(x, q) {
+    const rake = x < 0 ? 0.69 : 0.53;
+    const bow = rake * q * q + (1 - rake) * q ** 6;
+    const fraction = x < 0 ? clamp((-x - 1.64) / (-front - 1.64)) : clamp((x - 1.58) / (rear - 1.58));
+    // Match the tangent of the front and rear corners in plan view.
+    return x + (x < 0 ? 0.407 : -0.395) * fraction ** 1.166 * bow;
+  }
+  // A section through each bumper, from the undertray up to the painted crown.
+  // These offsets describe the chin, rub strip and the swell below the boot.
+  const noseSection = spline(
+    [
+      [0.15, -0.078],
+      [0.177, -0.033],
+      [0.2, 0.02],
+      [0.212, 0.028],
+      [0.22, 0.024],
+      [0.246, -0.005],
+      [0.279, 0.001],
+      [0.354, 0.025],
+      [0.409, 0.026],
+      [0.46, 0.018],
+      [0.505, 0],
+    ],
+    1,
+  );
+  const tailSection = spline(
+    [
+      [0.16, -0.068],
+      [0.2, -0.021],
+      [0.245, 0.011],
+      [0.27, 0.016],
+      [0.279, 0.01],
+      [0.292, 0.014],
+      [0.365, 0.042],
+      [0.439, 0.051],
+      [0.508, 0.044],
+      [0.58, 0.02],
+      [0.646, 0],
+    ],
+    1,
+  );
+  function endInset(x, y, top, q = 1) {
+    if (x < -1.61) return frontBlend(x) * (noseSection(top) - noseSection(y)) * (1 - 0.87 * q ** 6);
+    if (x > 1.548) return rearBlend(x) * (tailSection(y) - tailSection(top)) * (1 - 0.72 * q ** 6);
+    return 0;
+  }
+  function flank(x, y, b) {
+    const depth = clamp((b - y) / (b - 0.14));
+    const ends = frontBlend(x) + rearBlend(x);
+    const rocker = smooth(x, -0.94, -0.833) * (1 - smooth(x, 0.76, 0.865));
+    const step = smooth(y, 0.146, 0.186) * (1 - smooth(y, 0.245, 0.29));
+    const scallop = Math.exp(-(((y - 0.273) / 0.014) ** 2));
+    return (
+      0.007 * sin(depth * pi) -
+      (0.05 + 0.02 * ends) * depth ** 2.3 +
+      rocker * (0.018 * step - 0.002 * scallop) +
+      rearBlend(x) * (0.014 * smooth(y, 0.196, 0.253) * (1 - smooth(y, 0.269, 0.297)))
+    );
+  }
+  function pocket(x, y) {
+    const u = (x - 0.353) / 0.116;
+    const v = (y - 0.696 - 0.004 * u) / 0.045;
+    return 0.021 * (1 - smooth(Math.abs(u) ** 2.38 + Math.abs(v) ** 2.38, 0.24, 1.1));
+  }
+  function surface(x, u, offset = 0) {
+    const side = Math.sign(u),
+      q = Math.abs(u);
+    const w = width(x),
+      b = shoulder(x);
+    let y,
+      z,
+      px = endShape(x, Math.min(1, q));
+    if (q <= 1) {
+      const f = wing(x);
+      y = mix(centre(x), f, rise(q)) + (b - f) * fall(q) + dip(q);
+      z = w * breadth(q);
+      y += offset * clamp((1 - q) * 16);
+      z += offset * clamp((q - 0.86) * 8);
+    } else {
+      const t = q - 1;
+      y = mix(b, sill(x), t);
+      z = w + offset + flank(x, y, b);
+      px += endInset(x, y, b);
+    }
+    // Keep a constant-width stamped lip around each wheel, including the
+    // ends of the arch where the cut-out runs almost straight down.
+    if (q > 0.89) {
+      const radius = tyreRadius(axleInfo(x));
+      const d = Math.hypot(x - axles[x < 0 ? 0 : 1], Math.max(0, y - radius)) - radius - archGap;
+      const lip = 1 - smooth(d, 0.014, 0.053);
+      z += lip * smooth(q, 0.89, 0.97) * (0.00797 + 0.017 * (1 - smooth(y, 0.18, 0.48)));
+    }
+    if (q > 0.96 && x > 0.22 && x < 0.485) z -= pocket(x, y);
+    return V(px, y, side * z);
+  }
+  // Unfold the flanks and bumpers down from the upper body. Repeat distance
+  // stays in world units, independent of the uploaded image resolution.
+  function flankUV(p, station) {
+    return [p.x, -p.z - Math.sign(p.z) * Math.max(0, shoulder(station) - p.y)];
+  }
+  const bodyUV = (p, u, v) => (Math.abs(v * 4 - 2) > 1 ? flankUV(p, mix(front, rear, u)) : [p.x, -p.z]);
+  const endUV = (x, p, q) => [endShape(x, q) + Math.sign(x) * (surface(x, q).y - p.y), -p.z];
+  // Photo landmarks use the same wrap distance as the corresponding body
+  // panels. Unroll the film once it turns from the lid down the bumper.
+  const photoRepeat = (p, view) => {
+    if (view === 'side') return flankUV(p, p.x);
+    const station = view === 'front' ? front : rear;
+    const q = Math.min(1, Math.abs(p.z) / width(station));
+    const t = smooth(surface(station, q).y - p.y, -0.032, 0.048);
+    return [mix(p.x, endUV(station, p, q)[0], t), -p.z];
+  };
+  return {
+    spec,
+    rear,
+    front,
+    axles,
+    rimRadius,
+    tyreRadius,
+    axleInfo,
+    spline,
+    shoulder,
+    smooth,
+    sill,
+    endInset,
+    flank,
+    pocket,
+    surface,
+    bodyUV,
+    endUV,
+    photoRepeat,
+  };
+})();
+
 // Dimensions in metres. The nose faces -X. A section runs from the bonnet
 // centreline over the wing to the sill. Trim uses the same surface as the paint.
 function createBoxster(paint) {
   const T = THREE,
     car = new T.Group();
+  const {
+    spec,
+    rear,
+    front,
+    axles,
+    rimRadius,
+    tyreRadius,
+    axleInfo,
+    spline,
+    shoulder,
+    smooth,
+    sill,
+    endInset,
+    flank,
+    pocket,
+    surface,
+    bodyUV,
+    endUV,
+  } = boxsterSurface;
+  car.userData.axles = axles.map((x) => ({ x, ...axleInfo(x) }));
   const pi = Math.PI,
     sin = Math.sin,
     cos = Math.cos;
@@ -24,14 +281,22 @@ function createBoxster(paint) {
     new T.MeshStandardMaterial({ color, metalness, roughness, side: T.DoubleSide });
   const black = material(0x08090c, 0.1, 0.54),
     rubber = material(0x121316, 0, 0.8);
-  const cloth = material(0x101010, 0, 0.94),
+  const cloth = new T.MeshPhysicalMaterial({
+      side: T.DoubleSide,
+      color: 0x101010,
+      roughness: 0.94,
+      sheen: 0.28,
+      sheenColor: 0x9696a2,
+      sheenRoughness: 0.86,
+    }),
     trim = material(0x232730, 0.28, 0.31);
   const chrome = material(0xb9c0c8, 0.84, 0.19),
     alloy = material(0xb1b7c0, 0.65, 0.26);
   const glass = material(0x233544, 0.59, 0.079),
     lens = material(0x455869, 0.52, 0.14);
-  const red = material(0xb50613, 0.28, 0.2),
+  const red = material(0xf00a15, 0.16, 0.24),
     white = material(0xe1ebf0, 0.35, 0.18);
+  red.emissive.setHex(0x790306);
   const reflector = material(0xe5e9ef, 0.76, 0.21);
   const light = new T.MeshBasicMaterial({ color: 0xf5faff, side: T.DoubleSide });
   function mesh(geometry, mat, parent = car) {
@@ -106,197 +371,6 @@ function createBoxster(paint) {
           (((1 - t) * (b[k] - prev[k])) / (b[0] - prev[0]) - (t * (next[k] - val)) / (next[0] - a[0])),
     );
   }
-  const spec = boxsterDimensions;
-  // The end stations are where the upper panels roll into the bumpers.
-  // The plate holder and the exhaust lip mark the limits of the overall length.
-  const rear = 2.119,
-    front = -2.134,
-    axles = [-1.245, -1.245 + spec.wheelbase];
-  const rimRadius = (19 * 0.0254) / 2;
-  const tyreRadius = (axle) => rimRadius + 0.35 * axle.tyreWidth;
-  const axleInfo = (x) => (x < 0 ? spec.front : spec.rear);
-  car.userData.axles = axles.map((x) => ({ x, ...axleInfo(x) }));
-  // X, half width, centre height, wing peak, shoulder
-  const stations = [
-    [front, 0.842, 0.495, 0.504, 0.49],
-    [-2.05, 0.849, 0.553, 0.592, 0.533],
-    [-1.87, 0.863, 0.612, 0.697, 0.606],
-    [-1.58, 0.875, 0.675, 0.772, 0.687],
-    [-1.28, 0.878, 0.733, 0.813, 0.715],
-    [-0.96, 0.866, 0.793, 0.843, 0.711],
-    [-0.68, 0.849, 0.829, 0.85, 0.695],
-    [-0.1, 0.842, 0.85, 0.855, 0.694],
-    [0.44, 0.865, 0.873, 0.878, 0.716],
-    [0.93, 0.887, 0.897, 0.905, 0.745],
-    [1.28, 0.89, 0.883, 0.896, 0.75],
-    [1.65, 0.884, 0.83, 0.837, 0.68],
-    [1.92, 0.874, 0.754, 0.743, 0.603],
-    [rear, 0.855, 0.646, 0.645, 0.557],
-  ];
-  // Natural cubic splines keep the slope and curvature continuous between
-  // sections. A clamped end tangent removes the crease at the bonnet centre.
-  function spline(rows, column, startSlope, endSlope) {
-    const n = rows.length;
-    const x = rows.map((row) => row[0]),
-      y = rows.map((row) => row[column]);
-    const upper = new Float64Array(n),
-      second = new Float64Array(n);
-    const slope = (i) => (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
-    if (startSlope !== undefined) {
-      upper[0] = 0.5;
-      second[0] = (3 * (slope(0) - startSlope)) / (x[1] - x[0]);
-    }
-    for (let i = 1; i < n - 1; i++) {
-      const a = x[i] - x[i - 1],
-        b = x[i + 1] - x[i];
-      const divisor = 2 * (a + b) - a * upper[i - 1];
-      upper[i] = b / divisor;
-      second[i] = (6 * (slope(i) - slope(i - 1)) - a * second[i - 1]) / divisor;
-    }
-    if (endSlope !== undefined)
-      second[n - 1] =
-        ((6 * (endSlope - slope(n - 2))) / (x[n - 1] - x[n - 2]) - second[n - 2]) / (2 - upper[n - 2]);
-    for (let i = n - 2; i >= 0; i--) second[i] -= upper[i] * second[i + 1];
-    return (value) => {
-      let i = 0;
-      while (i < n - 2 && value > x[i + 1]) i++;
-      const d = x[i + 1] - x[i],
-        t = clamp((value - x[i]) / d),
-        s = 1 - t;
-      return (
-        s * y[i] +
-        t * y[i + 1] +
-        (((s * s * s - s) * second[i] + (t * t * t - t) * second[i + 1]) * d * d) / 6
-      );
-    };
-  }
-  const width = spline(stations, 1, 0.056, -0.068),
-    centre = spline(stations, 2, 0.95, -0.75),
-    wing = spline(stations, 3, 1.22, -0.58),
-    shoulder = spline(stations, 4, 0.49, -0.248);
-  const smooth = T.MathUtils.smoothstep;
-  // The bonnet is dished between the raised, rounded wings. The top of the
-  // door rolls out into a nearly vertical skin below the shoulder.
-  const sections = [
-    [0, 0, 0, 0, 0],
-    [0.35, 0.35, 0.04, 0, -0.002],
-    [0.56, 0.56, 0.23, 0, -0.004],
-    [0.7, 0.7, 0.773, 0, 0],
-    [0.79, 0.79, 1, 0, 0],
-    [0.865, 0.865, 1, 0.065, 0],
-    [0.937, 0.94, 1, 0.294, 0],
-    [0.98, 0.99, 1, 0.648, 0],
-    [1, 1, 1, 1, 0],
-  ];
-  const breadth = spline(sections, 1, 1, 0.091),
-    rise = spline(sections, 2, 0, 0),
-    fall = spline(sections, 3, 0, 17),
-    dip = spline(sections, 4, 0, 0);
-  const frontBlend = (x) => smooth(-x, 1.61, -front);
-  const rearBlend = (x) => smooth(x, 1.548, rear);
-  const archGap = 0.034;
-  function sill(x) {
-    const d = Math.abs(x - axles[x < 0 ? 0 : 1]);
-    const r = tyreRadius(axleInfo(x)),
-      arch = r + archGap;
-    const lower = 0.158 + 0.033 * rearBlend(x) + 0.003 * frontBlend(x);
-    const step = smooth(arch + 0.026 - d, 0, 0.026);
-    return mix(lower, r, step) + Math.sqrt(Math.max(0, arch * arch - d * d));
-  }
-  function endShape(x, q) {
-    const bow = 0.36 * q * q + 0.64 * q ** 6;
-    const fraction = x < 0 ? clamp((-x - 1.64) / (-front - 1.64)) : clamp((x - 1.58) / (rear - 1.58));
-    // Match the tangent of the front and rear corners in plan view.
-    return x + (x < 0 ? 0.351 : -0.337) * fraction ** 1.315 * bow;
-  }
-  // A section through each bumper, from the undertray up to the painted crown.
-  // These offsets describe the chin, rub strip and the swell below the boot.
-  const noseSection = spline(
-    [
-      [0.15, -0.078],
-      [0.177, -0.033],
-      [0.2, 0.02],
-      [0.212, 0.028],
-      [0.22, 0.024],
-      [0.246, -0.005],
-      [0.279, 0.001],
-      [0.354, 0.025],
-      [0.409, 0.026],
-      [0.46, 0.018],
-      [0.505, 0],
-    ],
-    1,
-  );
-  const tailSection = spline(
-    [
-      [0.16, -0.068],
-      [0.2, -0.021],
-      [0.245, 0.011],
-      [0.27, 0.016],
-      [0.279, 0.01],
-      [0.292, 0.014],
-      [0.365, 0.042],
-      [0.439, 0.051],
-      [0.508, 0.044],
-      [0.58, 0.02],
-      [0.646, 0],
-    ],
-    1,
-  );
-  function endInset(x, y, top, q = 1) {
-    if (x < -1.61) return frontBlend(x) * (noseSection(top) - noseSection(y)) * (1 - 0.87 * q ** 6);
-    if (x > 1.548) return rearBlend(x) * (tailSection(y) - tailSection(top)) * (1 - 0.72 * q ** 6);
-    return 0;
-  }
-  function flank(x, y, b) {
-    const depth = clamp((b - y) / (b - 0.14));
-    const ends = frontBlend(x) + rearBlend(x);
-    const rocker = smooth(x, -0.94, -0.833) * (1 - smooth(x, 0.76, 0.865));
-    const step = smooth(y, 0.146, 0.186) * (1 - smooth(y, 0.245, 0.29));
-    const scallop = Math.exp(-(((y - 0.273) / 0.014) ** 2));
-    return (
-      0.007 * sin(depth * pi) -
-      (0.05 + 0.02 * ends) * depth ** 2.3 +
-      rocker * (0.026 * step - 0.004 * scallop) +
-      rearBlend(x) * (0.014 * smooth(y, 0.196, 0.253) * (1 - smooth(y, 0.269, 0.297)))
-    );
-  }
-  function surface(x, u, offset = 0) {
-    const side = Math.sign(u),
-      q = Math.abs(u);
-    const w = width(x),
-      b = shoulder(x);
-    let y,
-      z,
-      px = endShape(x, Math.min(1, q));
-    if (q <= 1) {
-      const f = wing(x);
-      y = mix(centre(x), f, rise(q)) + (b - f) * fall(q) + dip(q);
-      z = w * breadth(q);
-      y += offset * clamp((1 - q) * 16);
-      z += offset * clamp((q - 0.86) * 8);
-    } else {
-      const t = q - 1;
-      y = mix(b, sill(x), t);
-      z = w + offset + flank(x, y, b);
-      px += endInset(x, y, b);
-    }
-    // Keep a constant-width stamped lip around each wheel, including the
-    // ends of the arch where the cut-out runs almost straight down.
-    if (q > 0.89) {
-      const radius = tyreRadius(axleInfo(x));
-      const d = Math.hypot(x - axles[x < 0 ? 0 : 1], Math.max(0, y - radius)) - radius - archGap;
-      const lip = 1 - smooth(d, 0.014, 0.053);
-      z += lip * smooth(q, 0.89, 0.97) * (0.00843 + 0.017 * (1 - smooth(y, 0.18, 0.48)));
-    }
-    return V(px, y, side * z);
-  }
-  // Unfold the flanks and bumpers down from the upper body. Repeat distance
-  // stays in world units, independent of the uploaded image resolution.
-  function flankUV(p, station) {
-    return [p.x, -p.z - Math.sign(p.z) * Math.max(0, shoulder(station) - p.y)];
-  }
-  const bodyUV = (p, u, v) => (Math.abs(v * 4 - 2) > 1 ? flankUV(p, mix(front, rear, u)) : [p.x, -p.z]);
   // Align the cockpit opening with the side window seals and rear bulkhead.
   const subdivisions = 2;
   const nx = 560 * subdivisions,
@@ -307,23 +381,23 @@ function createBoxster(paint) {
   // Share one outline between the cut-outs in the wings and the lamp seals.
   const headlight = new T.CatmullRomCurve3(
     [
-      V(-2.063, 0.664, 0),
-      V(-2.011, 0.615, 0),
-      V(-1.913, 0.635, 0),
-      V(-1.765, 0.702, 0),
-      V(-1.692, 0.778, 0),
-      V(-1.704, 0.863, 0),
-      V(-1.801, 0.931, 0),
-      V(-1.932, 0.938, 0),
-      V(-2.019, 0.873, 0),
-      V(-2.065, 0.754, 0),
+      V(-2.117, 0.687, 0),
+      V(-2.044, 0.63, 0),
+      V(-1.929, 0.641, 0),
+      V(-1.746, 0.701, 0),
+      V(-1.614, 0.769, 0),
+      V(-1.626, 0.852, 0),
+      V(-1.754, 0.92, 0),
+      V(-1.929, 0.933, 0),
+      V(-2.045, 0.883, 0),
+      V(-2.109, 0.782, 0),
     ],
     true,
   );
-  const lampCentre = V(-1.9, 0.78, 0);
+  const lampCentre = V(-1.867, 0.78, 0);
   const opening = headlight.getPoints(96).map((p) => p.lerp(lampCentre, 0.063));
   function insideLamp(x, q) {
-    if (x < -2.08 || x > -1.68 || q < 0.6 || q > 0.95) return false;
+    if (x < -2.13 || x > -1.59 || q < 0.6 || q > 0.95) return false;
     let inside = false;
     for (let i = 1; i < opening.length; i++) {
       const a = opening[i - 1],
@@ -336,31 +410,40 @@ function createBoxster(paint) {
   // cut-out all use the same physical coordinates, independent of arch height.
   const sideDuct = duct(
     [
-      [0.439, 0.413],
-      [0.488, 0.491],
-      [0.541, 0.595],
-      [0.568, 0.643],
-      [0.613, 0.65],
-      [0.717, 0.649],
-      [0.747, 0.634],
-      [0.744, 0.604],
-      [0.694, 0.537],
-      [0.594, 0.437],
-      [0.522, 0.39],
-      [0.451, 0.391],
+      [0.405, 0.423],
+      [0.455, 0.505],
+      [0.511, 0.613],
+      [0.536, 0.66],
+      [0.58, 0.668],
+      [0.7, 0.667],
+      [0.74, 0.65],
+      [0.739, 0.619],
+      [0.677, 0.548],
+      [0.575, 0.45],
+      [0.496, 0.4],
+      [0.421, 0.4],
     ],
-    0.587,
-    0.525,
+    0.568,
+    0.542,
   );
   function sideHole(i, j) {
     const x = mix(front, rear, (i - 0.5) / nx);
-    if (x < 0.428 || x > 0.756) return false;
+    if (x < 0.39 || x > 0.76) return false;
     const q = Math.abs((4 * (j - 0.5)) / ny - 2);
     return q >= 1 && sideDuct.inside(x, mix(shoulder(x), sill(x), q - 1));
   }
   function sidePoint(x, y, s, offset = 0) {
     const h = shoulder(x);
-    return surface(x, s * (1 + (h - y) / (h - sill(x))), offset);
+    if (y <= h) return surface(x, s * (1 + (h - y) / (h - sill(x))), offset);
+    // The handle and the front shut line roll just above the shoulder.
+    let lo = 0.8,
+      hi = 1;
+    for (let i = 0; i < 14; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (surface(x, mid).y > y) lo = mid;
+      else hi = mid;
+    }
+    return surface(x, s * hi, offset);
   }
   const body = patch(
     nx,
@@ -397,16 +480,6 @@ function createBoxster(paint) {
     const bottom = x === rear ? valanceHeight(q) : sill(x);
     return endPoint(x, q, mix(p.y, bottom, t), offset, p);
   }
-  const endUV = (x, p, q) => [endShape(x, q) + Math.sign(x) * (surface(x, q).y - p.y), -p.z];
-  // Photo landmarks use the same wrap distance as the corresponding body
-  // panels. Unroll the film once it turns from the lid down the bumper.
-  car.userData.photoRepeat = (p, view) => {
-    if (view === 'side') return flankUV(p, p.x);
-    const station = view === 'front' ? front : rear;
-    const q = Math.min(1, Math.abs(p.z) / width(station));
-    const t = smooth(surface(station, q).y - p.y, -0.032, 0.048);
-    return [mix(p.x, endUV(station, p, q)[0], t), -p.z];
-  };
   // Each opening has a shared spline for the hole in the skin, reveal and
   // grille. Coordinates are transverse station and height in metres.
   function duct(coords, centreQ, centreY) {
@@ -517,9 +590,9 @@ function createBoxster(paint) {
     );
   }
   // A dark, continuous undertray also closes the floor behind the wheel wells.
-  const tray = mesh(new T.BoxGeometry(3.53, 0.037, 1.284), black);
-  tray.position.set(0, 0.177, 0);
   const ventBlack = new T.MeshBasicMaterial({ color: 0x0c0d0e, side: T.DoubleSide });
+  const tray = mesh(new T.BoxGeometry(3.53, 0.037, 1.284), ventBlack);
+  tray.position.set(0, 0.165, 0);
   const louvre = new T.MeshPhysicalMaterial({
     color: 0x111216,
     roughness: 0.31,
@@ -551,24 +624,36 @@ function createBoxster(paint) {
         0.004,
         black,
       );
-      patch(160, 2, (u, v) => surface(arch(u), 2 * s).add(V(0, -0.004, -s * v * 0.32)), black);
+      patch(160, 2, (u, v) => surface(arch(u), 2 * s).add(V(0, -0.004, -s * v * 0.32)), ventBlack);
       // Moulded liner and the trailing edge of the undertray behind the tyre.
       patch(
         116,
         4,
         (u, v) => {
           const p = surface(arch(u), s * 2);
-          return V(p.x, mix(0.145, p.y, v), s * 0.593);
+          return V(p.x, mix(0.106, p.y, v), s * 0.617);
         },
         ventBlack,
       );
       for (const d of [-1, 1]) {
         const p = surface(arch(d < 0 ? 0 : 1), s * 2);
+        // A short rubber spat returns under the sill at each edge of the arch.
+        patch(
+          24,
+          12,
+          (u, v) =>
+            V(
+              p.x + d * (0.006 + u * 0.028) - d * 0.011 * v,
+              mix(p.y + 0.046, 0.14 + 0.01 * u, v),
+              p.z + s * (0.004 - 0.016 * u - 0.007 * v + 0.002 * sin(pi * v)),
+            ),
+          rubber,
+        );
         patch(
           8,
           12,
           (u, v) =>
-            V(p.x - 0.008 * d, mix(0.137, radius + 0.044, v), s * mix(0.583, Math.abs(p.z) - 0.013, u)),
+            V(p.x - 0.008 * d, mix(0.11, radius + 0.044, v), s * mix(0.584, Math.abs(p.z) - 0.009, u)),
           ventBlack,
         );
       }
@@ -591,19 +676,20 @@ function createBoxster(paint) {
       );
     }
     seam([
-      [-0.65, 0.79],
-      [-0.755, 0.92],
-      [-0.787, 1.02],
-      [-0.795, 1.36],
-      [-0.769, 1.734],
-      [-0.762, 1.798],
-      [-0.64, 1.802],
-      [0.132, 1.815],
-      [0.254, 1.781],
-      [0.381, 1.595],
-      [0.529, 1.184],
-      [0.574, 1.02],
-      [0.53, 0.81],
+      [-0.685, 0.793],
+      [-0.753, 0.926],
+      [-0.782, 1.02],
+      [-0.79, 1.333],
+      [-0.77, 1.703],
+      [-0.754, 1.792],
+      [-0.66, 1.801],
+      [0.131, 1.815],
+      [0.241, 1.757],
+      [0.367, 1.516],
+      [0.492, 1.167],
+      [0.513, 1.013],
+      [0.495, 0.907],
+      [0.451, 0.823],
     ]);
     seam([
       [-0.766, 0.743],
@@ -626,24 +712,38 @@ function createBoxster(paint) {
       [2.113, 0.298],
       [2.113, 0],
     ]);
-    // Flush handle with an oval finger recess and a wider pull at the rear.
-    const handle = (u, v, h = 0.002) => sidePoint(0.355 + u * 0.11, 0.657 + 0.038 * v + 0.005 * u, s, h);
-    const ovalRim = (t, r = 1) => handle(r * cos(2 * pi * t), r * sin(2 * pi * t));
-    patch(88, 16, (u, v) => ovalRim(u, v), louvre);
-    curve((t) => ovalRim(t), 0.0026, black);
+    // A shallow swage in the skin catches light around the finger pocket.
+    // Keep the pull above the concavity, with a larger boss at the lock end.
+    const handle = (u, v, h) => {
+      const x = 0.353 + u * 0.116;
+      const y = 0.696 + 0.045 * v + 0.004 * u;
+      const p = sidePoint(x, y, s);
+      if (h !== undefined) p.z += s * (pocket(x, y) + h);
+      return p;
+    };
+    function grip(t, r = 1) {
+      const a = 2 * pi * t;
+      const u = Math.sign(cos(a)) * Math.abs(cos(a)) ** 0.84;
+      const v = Math.sign(sin(a)) * Math.abs(sin(a)) ** 0.84;
+      return handle(r * u, r * v * (1 + 0.06 * u));
+    }
+    patch(88, 16, (u, v) => grip(u, 0.84 * v).add(V(0, 0, 0.0018 * s)), black);
+    curve((t) => grip(t, 0.958), 0.0025, black);
+    curve((t) => grip(t, 1.04), 0.0015, trim);
     patch(
-      56,
-      24,
+      68,
+      22,
       (u, v) => {
         const a = v * 2 * pi,
-          w = 0.998 * (2 * u - 1),
-          r = Math.sqrt(1 - w * w);
-        return handle(w, 0.196 + 0.5 * r * cos(a), 0.004 + 0.019 * r * sin(a));
+          w = 2 * u - 1;
+        const k = Math.sqrt(Math.max(0, 1 - w ** 6));
+        const boss = smooth(u, 0.66, 0.92);
+        return handle(w * 0.966, 0.157 + k * (0.36 + 0.18 * boss) * cos(a), 0.001 + k * 0.021 * sin(a));
       },
       paint,
     );
-    curve((t) => handle(-0.87 + 1.31 * t, -0.15, 0.013), 0.0014, chrome);
-    if (s < 0) oval(handle(0.674, 0.18, 0.021), [0.006, 0.006, 0.002], trim);
+    curve((t) => handle(-0.81 + 1.25 * t, -0.135, 0.012), 0.0014, chrome);
+    if (s < 0) oval(handle(0.676, 0.18, 0.021), [0.008, 0.008, 0.002], trim);
     // A flared painted surround leads into a silver frame and four blades.
     const port = (u, r, offset) => {
       const p = sideDuct.ring(u, r);
@@ -658,24 +758,27 @@ function createBoxster(paint) {
     );
     patch(136, 8, (u, v) => port(u, 0.951 - v * 0.062, -0.011 - v * 0.057), ventBlack);
     patch(136, 3, (u, v) => port(u, 0.89 * v, -0.068), shadowBlack);
-    curve((t) => port(t, 0.95, -0.006), 0.006, alloy);
+    // A rolled satin lip blends into a dark, deeply recessed throat.
+    patch(136, 18, (u, v) => port(u, 0.99 - 0.115 * v, -0.002 - 0.028 * v * v), alloy);
+    curve((t) => port(t, 0.99, -0.001), 0.0045, chrome);
     const blades = [
-      [0.55, 0.738, 0.596],
-      [0.521, 0.697, 0.547],
-      [0.501, 0.655, 0.502],
-      [0.475, 0.614, 0.46],
+      [0.515, 0.731, 0.614],
+      [0.493, 0.689, 0.565],
+      [0.466, 0.644, 0.518],
+      [0.443, 0.59, 0.471],
     ];
     for (const [start, end, height] of blades) {
       patch(
         32,
-        16,
+        20,
         (u, v) => {
           const a = 2 * pi * v;
+          const thickness = 0.0074 + 0.002 * sin(pi * u);
           return sidePoint(
             mix(start, end, u),
-            height + 0.005 * sin(a) - 0.002 * u,
+            height + thickness * sin(a) - 0.004 * u - 0.005 * cos(a),
             s,
-            -0.027 + 0.019 * cos(a),
+            -0.03 + 0.025 * cos(a) + 0.002 * sin(pi * u),
           );
         },
         alloy,
@@ -683,24 +786,30 @@ function createBoxster(paint) {
     }
     // The front wing repeater sits in the seam running out from the headlamp.
     const repeater = [
-      [-1.863, 0.546],
-      [-1.831, 0.569],
-      [-1.591, 0.568],
-      [-1.603, 0.533],
-      [-1.837, 0.533],
+      [-1.754, 0.561],
+      [-1.72, 0.579],
+      [-1.537, 0.576],
+      [-1.529, 0.57],
+      [-1.553, 0.539],
+      [-1.73, 0.54],
     ];
-    inset(repeater, (x, y) => sidePoint(x, y, s, 0.003), reflector, black, 0.0025);
-    for (let i = 0; i < 9; i++) {
-      const x = -1.749 + i * 0.015;
-      curve((t) => sidePoint(x + 0.002 * t, 0.535 + 0.03 * t, s, 0.005), 0.0017, i % 3 ? chrome : white);
+    inset(repeater, (x, y) => sidePoint(x, y, s, 0.004), white, trim, 0.003);
+    for (let i = 0; i < 13; i++) {
+      const x = -1.715 + i * 0.013;
+      curve(
+        (t) => sidePoint(x + 0.003 * t, 0.543 + 0.03 * t, s, 0.0055),
+        0.0017,
+        i % 4 ? reflector : chrome,
+      );
     }
+    oval(sidePoint(-1.566, 0.557, s, 0.006), [0.005, 0.011, 0.002], material(0xc27939, 0.45, 0.25));
     line(
       [
-        surface(-2.016, 0.886 * s, 0.003),
-        surface(-2.012, 0.965 * s, 0.003),
-        sidePoint(-1.987, 0.566, s, 0.003),
-        sidePoint(-1.834, 0.568, s, 0.002),
-        sidePoint(-1.572, 0.568, s, 0.002),
+        surface(-2.036, 0.885 * s, 0.003),
+        surface(-1.982, 0.96 * s, 0.003),
+        sidePoint(-1.916, 0.592, s, 0.003),
+        sidePoint(-1.732, 0.579, s, 0.002),
+        sidePoint(-1.529, 0.578, s, 0.002),
       ],
       0.0018,
       black,
@@ -717,15 +826,15 @@ function createBoxster(paint) {
   function wind(u, v) {
     const q = 2 * u - 1;
     return V(
-      mix(-0.872 + 0.166 * q * q, -0.227 + 0.076 * q * q, v) - 0.023 * sin(v * pi),
-      mix(0.821 + 0.019 * q * q, 1.239 - 0.054 * q * q, v) + 0.018 * sin(pi * v),
-      q * mix(0.681, 0.602, v),
+      mix(-0.917 + 0.179 * q * q, -0.278 + 0.069 * q * q, v) - 0.017 * sin(v * pi),
+      mix(0.814 + 0.029 * q * q, 1.245 - 0.061 * q * q, v) + 0.016 * sin(pi * v),
+      q * mix(0.69, 0.619, v),
     );
   }
   const softTop = new T.Group();
   car.add(softTop);
   function pane(tint, opacity) {
-    const mat = material(tint, 0.32, 0.095);
+    const mat = material(tint, 0.74, 0.066);
     Object.assign(mat, { transparent: true, opacity, depthWrite: false, forceSinglePass: true });
     // Increase reflections at grazing angles but leave the red seats visible.
     mat.onBeforeCompile = (shader) => {
@@ -737,13 +846,15 @@ function createBoxster(paint) {
         #include <opaque_fragment>
       `,
       );
+      reflectSky(shader, true);
     };
     return mat;
   }
   const clearGlass = pane(0x82949a, 0.276);
-  const tintedGlass = pane(0x242d32, 0.68);
-  const backGlass = pane(0x30393c, 0.69);
-  const screen = patch(120, 52, wind, tintedGlass);
+  const tintedGlass = pane(0x606970, 0.83);
+  const windscreen = pane(0x62717e, 0.561);
+  const backGlass = pane(0x707b80, 0.77);
+  const screen = patch(120, 52, wind, windscreen);
   patch(96, 4, (u, v) => wind(u, 0.049 * v), black);
   patch(96, 6, (u, v) => wind(u, 1 - 0.065 * v), black);
   curve((t) => wind(t, 0), 0.014, black);
@@ -754,16 +865,17 @@ function createBoxster(paint) {
   // edge coordinates, allowing the rear side of the window to be upright.
   const roofRows = [
     // station, centre x/y, half-width, side rail x/y
-    [0, -0.227, 1.243, 0.604, -0.151, 1.187],
-    [0.13, -0.066, 1.276, 0.627, -0.032, 1.216],
-    [0.326, 0.185, spec.height, 0.644, 0.178, 1.224],
-    [0.445, 0.352, 1.276, 0.655, 0.333, 1.202],
-    [0.542, 0.486, 1.259, 0.671, 0.442, 1.15],
-    [0.61, 0.568, 1.225, 0.68, 0.482, 1.085],
-    [0.65, 0.622, 1.196, 0.685, 0.493, 1.015],
-    [0.725, 0.726, 1.13, 0.695, 0.59, 0.948],
-    [0.848, 0.891, 1.012, 0.705, 0.753, 0.909],
-    [1, 1.108, 0.891, 0.713, 0.925, 0.875],
+    [0, -0.278, 1.247, 0.619, -0.209, 1.184],
+    [0.115, -0.116, 1.278, 0.629, -0.086, 1.219],
+    [0.24, 0.077, 1.288, 0.639, 0.055, 1.231],
+    [0.362, 0.253, spec.height - 0.0018, 0.649, 0.201, 1.226],
+    [0.45, 0.415, 1.2882, 0.659, 0.314, 1.209],
+    [0.542, 0.575, 1.278, 0.672, 0.408, 1.165],
+    [0.61, 0.675, 1.254, 0.681, 0.451, 1.097],
+    [0.65, 0.729, 1.232, 0.686, 0.46, 1.029],
+    [0.722, 0.833, 1.161, 0.694, 0.501, 0.963],
+    [0.848, 0.986, 1.031, 0.704, 0.71, 0.914],
+    [1, 1.115, 0.894, 0.713, 0.925, 0.875],
   ];
   function roof(u, v) {
     const q = 2 * u - 1,
@@ -771,7 +883,7 @@ function createBoxster(paint) {
     const [, x, y, w, rail, h] = profile(roofRows, v);
     return V(
       mix(x, rail, 0.501 * a * a + 0.499 * a ** 6),
-      mix(y, h, 0.35 * a * a + 0.65 * a ** 8),
+      mix(y, h, 0.29 * a * a + 0.71 * a ** 7),
       q * w,
     );
   }
@@ -791,7 +903,7 @@ function createBoxster(paint) {
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
   cloth.bumpMap = texture;
-  cloth.bumpScale = 0.00017;
+  cloth.bumpScale = 0.00046;
   const backlight = duct(
     [
       [0.171, 0.728],
@@ -838,7 +950,7 @@ function createBoxster(paint) {
     );
   }
   const piping = material(0x171718, 0.01, 0.86);
-  for (const v of [0.037, 0.438, 0.607, 0.985]) {
+  for (const v of [0.04, 0.427, 0.605, 0.985]) {
     softTop.add(curve((t) => roof(t, v), 0.0026, piping));
   }
   const pillars = [];
@@ -854,20 +966,24 @@ function createBoxster(paint) {
     const s = edge * 2 - 1;
     const sideRail = (t) => roof(edge, t * 0.65);
     softTop.add(curve((t) => roof(0.5 + s * (0.469 - 0.058 * t), t), 0.0022, piping));
-    softTop.add(curve(sideRail, 0.014, cloth));
-    const aPillar = curve((t) => wind(edge, t).add(V(-0.003, 0.003, s * 0.007)), 0.024, paint);
+    // Two stitched welts on the canvas frame the narrower rubber glass channel.
+    softTop.add(curve((t) => sideRail(t).add(V(0, 0.008, 0)), 0.016, cloth));
+    const seal = (t) => sideRail(t).add(V(-0.007 * smooth(t, 0.73, 1), -0.009, s * 0.001));
+    softTop.add(curve(seal, 0.0105, rubber));
+    softTop.add(curve((t) => seal(t).add(V(0, -0.006, s * 0.007)), 0.003, black));
+    const aPillar = curve((t) => wind(edge, t).add(V(-0.003, 0.003, s * 0.007)), 0.028, paint);
     const joint = oval(wind(edge, 1).add(V(-0.002, 0.003, s * 0.004)), [0.028, 0.026, 0.027], black);
     joint.rotation.z = 0.53;
     pillars.push(aPillar);
     patch(56, 4, (t, v) => wind(edge - s * 0.019 * v, t), black);
     curve((t) => wind(edge, t).add(V(0.018, -0.006, s * 0.009)), 0.015, black);
-    const backCorner = V(0.49, 0.874, s * 0.715);
+    const backCorner = V(0.453, 0.878, s * 0.715);
     function windowPane(u, v) {
       const p = sideRail(u).lerp(backCorner, v);
       const deviation = wind(edge, 1 - v).sub(sideRail(0).lerp(backCorner, v));
       p.addScaledVector(deviation, 1 - u);
-      p.z += s * sin(pi * u) * v * 0.028;
-      p.y -= 0.009 * sin(pi * u) * v;
+      p.z += s * (sin(pi * u) * v * 0.023 + sin(pi * v) * 0.007 * u);
+      p.y -= 0.003 * sin(pi * u) * v;
       return p;
     }
     softTop.add(
@@ -876,15 +992,24 @@ function createBoxster(paint) {
         return v > 0.694 && (i - 0.5) / 92 < (0.137 * (v - 0.694)) / 0.306;
       }),
     );
-    softTop.add(curve((t) => windowPane(1, t), 0.012, cloth));
+    softTop.add(curve((t) => windowPane(1, t).add(V(0.008, 0, 0)), 0.016, cloth));
+    softTop.add(curve((t) => windowPane(1, t).add(V(-0.009, 0, s * 0.001)), 0.0105, rubber));
     curve((t) => windowPane(t, 1), 0.013, black);
     curve((t) => windowPane(t, 1).add(V(0, -0.004, s * 0.012)), 0.003, trim);
-    const quarter = (u, v) =>
-      roof(edge, 0.65 + 0.35 * u).lerp(
-        V(mix(0.49, 0.925, u), 0.874 + 0.001 * u, s * mix(0.715, 0.713, u)),
-        v,
-      );
-    softTop.add(patch(64, 16, quarter, cloth));
+    const quarter = (u, v) => {
+      const t = 0.65 + 0.35 * u;
+      const anchor = roof(edge, t);
+      const base = V(mix(0.453, 0.925, u), 0.878 + 0.026 * sin(pi * u), s * mix(0.715, 0.713, u));
+      // Follow the roof tangent through the crease. A straight ruled panel
+      // here catches a hard triangular shadow next to the window.
+      const tangent = anchor
+        .clone()
+        .sub(roof(edge - s * 0.004, t))
+        .normalize();
+      const mid = anchor.clone().addScaledVector(tangent, 0.39 * anchor.distanceTo(base));
+      return anchor.lerp(mid, v).lerp(mid.lerp(base, v), v);
+    };
+    softTop.add(patch(68, 24, quarter, cloth));
     curve((t) => quarter(t, 1), 0.008, black);
     // Fixed triangular quarter window and the mirror plinth.
     const post = (t) => wind(edge, 0.306).lerp(windowPane(0.137, 1), t);
@@ -899,29 +1024,32 @@ function createBoxster(paint) {
           .add(V(0, 0, 0.006 * s)),
       black,
     );
-    line(
-      [V(-0.563, 0.862, s * 0.698), V(-0.558, 0.864, s * 0.767), V(-0.544, 0.886, s * 0.814)],
-      0.019,
-      black,
-    );
-    line(
-      [V(-0.58, 0.882, s * 0.715), V(-0.59, 0.896, s * 0.765), V(-0.586, 0.924, s * 0.81)],
-      0.015,
-      paint,
-    );
+    // The wide foot of the mirror grows out of the window ledge. A
+    // tapered stalk and a rubber base support the inner end of the shell.
+    const mount = (t, v) => {
+      const a = 2 * pi * t;
+      return V(
+        mix(-0.414, -0.481, v) + (0.082 - 0.043 * v) * cos(a) - 0.014 * sin(pi * v),
+        0.802 + 0.126 * v + (0.027 - 0.007 * v) * sin(a) - 0.009 * cos(a) - 0.014 * sin(pi * v),
+        s * (0.786 + 0.1 * v + 0.034 * sin(a) - 0.012 * cos(a) + 0.027 * sin(pi * v)),
+      );
+    };
+    patch(64, 24, mount, paint);
+    patch(60, 6, (u, v) => mount(u, v * 0.26).add(V(0.001, 0.002, s * 0.002)), black);
     // Asymmetric teardrop mirror cap and a recessed rear-facing glass.
-    const mirrorRadius = 0.112;
+    const mirrorRadius = 0.106;
     function mirror(t, r, depth) {
       const a = t * 2 * pi,
         q = cos(a) * r,
         rise = sin(a) * r;
       return V(
-        -0.491 + 0.022 * q - depth,
-        0.929 + 0.011 * q + 0.062 * rise + 0.014 * rise ** 2 + 0.014 * q * rise,
+        -0.371 + 0.034 * q - depth,
+        0.951 + 0.008 * q + 0.072 * rise + 0.012 * rise ** 2 + 0.016 * q * rise,
         s * (spec.mirrorSpan / 2 - mirrorRadius + q * mirrorRadius),
       );
     }
-    patch(88, 32, (u, v) => mirror(u, sin((v * pi) / 2), 0.143 * cos((v * pi) / 2)), paint);
+    patch(88, 32, (u, v) => mirror(u, sin((v * pi) / 2), 0.15 * cos((v * pi) / 2)), paint);
+    curve((t) => mirror(t, 0.974, 0.008), 0.0026, black);
     patch(88, 10, (u, v) => mirror(u, 1 - v * 0.146, -0.008 * sin(v * pi)), black);
     patch(88, 20, (u, v) => mirror(u, v * 0.862, 0.002 - 0.004 * (1 - v * v)), lens);
     curve((t) => mirror(t, 0.87, -0.001), 0.0021, trim);
@@ -949,7 +1077,7 @@ function createBoxster(paint) {
   car.add(cabin);
   car.userData.setRoofOpen = (open) => {
     softTop.visible = !open;
-    screen.material = open ? clearGlass : tintedGlass;
+    screen.material = open ? clearGlass : windscreen;
   };
   car.userData.setRoofOpen(false);
   for (const u of [0.067, 0.486]) {
@@ -1000,12 +1128,12 @@ function createBoxster(paint) {
     const c = tile.getContext('2d');
     const fill = c.createLinearGradient(0, 0, 0, tile.height);
     const stops = redLens
-      ? ['#740511', '#b40917', '#ce0d19', '#a80613', '#68030e']
+      ? ['#8a0812', '#ec1e24', '#ff222c', '#cb0b14', '#740713']
       : ['#464551', '#d0c9c5', '#98928f', '#efece9', '#484043'];
     stops.forEach((color, i) => fill.addColorStop(i / 4, color));
     c.fillStyle = fill;
     c.fillRect(0, 0, tile.width, tile.height);
-    const pitch = redLens ? 42 : 14;
+    const pitch = redLens ? 55 : 13;
     for (let y = 0; y < 256; y += pitch)
       for (let x = 0; x < 1024; x += pitch) {
         const g = c.createRadialGradient(
@@ -1016,13 +1144,13 @@ function createBoxster(paint) {
           y + pitch * 0.5,
           pitch * 0.57,
         );
-        g.addColorStop(0, redLens ? '#ff94858c' : '#ffffffb0');
+        g.addColorStop(0, redLens ? '#ff948556' : '#ffffffb0');
         g.addColorStop(0.38, redLens ? '#ec1a2550' : '#ffffff07');
         g.addColorStop(0.68, redLens ? '#76000a40' : '#0c091760');
         g.addColorStop(1, redLens ? '#66081555' : '#11081655');
         c.fillStyle = g;
         c.fillRect(x, y, pitch - 1, pitch - 1);
-        c.fillStyle = redLens ? '#ff786632' : '#ffffff66';
+        c.fillStyle = redLens ? '#ff786655' : '#ffffff66';
         c.fillRect(x, y + pitch * 0.73, pitch, 1.5);
       }
     const mat = new T.MeshPhysicalMaterial({
@@ -1033,7 +1161,7 @@ function createBoxster(paint) {
       clearcoatRoughness: 0.09,
       roughness: 0.27,
       side: T.DoubleSide,
-      emissive: redLens ? 0x56000b : 0x656266,
+      emissive: redLens ? 0x95070f : 0x8e8888,
     });
     mat.map.colorSpace = T.SRGBColorSpace;
     return mat;
@@ -1048,11 +1176,11 @@ function createBoxster(paint) {
   car.userData.lightsOn = (on) => {
     glass.emissive.setHex(on ? 0xd5eaff : 0);
     glass.emissiveIntensity = on ? 3 : 1;
-    ruby.emissive.setHex(on ? 0xff0b04 : 0x56000b);
+    ruby.emissive.setHex(on ? 0xff0b04 : 0x95070f);
     ruby.emissiveIntensity = on ? 1.45 : 1;
     ruby.emissiveMap = on ? ruby.map : null;
     ruby.needsUpdate = true;
-    prism.emissive.setHex(on ? 0xc9ddff : 0x656266);
+    prism.emissive.setHex(on ? 0xc9ddff : 0x8e8888);
     brakeLens.emissiveIntensity = reverseLens.emissiveIntensity = on ? 0.16 : 1;
   };
   const garnet = material(0x6e020b, 0.21, 0.2);
@@ -1060,14 +1188,14 @@ function createBoxster(paint) {
   // convexity of the lens between those two edges, greatest above the bumper.
   const lampRows = [
     // station, top x,y,z, bottom x,y,z, bow
-    [0, 2.066, 0.645, 0.538, 2.11, 0.507, 0.529, 0.004],
-    [0.2, 1.991, 0.678, 0.622, 2.075, 0.502, 0.618, 0.027],
-    [0.4, 1.902, 0.705, 0.711, 2.012, 0.49, 0.706, 0.046],
-    [0.56, 1.827, 0.715, 0.78, 1.935, 0.482, 0.781, 0.045],
-    [0.68, 1.788, 0.699, 0.823, 1.871, 0.492, 0.828, 0.034],
-    [0.78, 1.75, 0.673, 0.867, 1.8, 0.522, 0.862, 0.022],
-    [0.87, 1.711, 0.65, 0.883, 1.737, 0.561, 0.882, 0.009],
-    [1, 1.637, 0.615, 0.892, 1.637, 0.615, 0.892, 0],
+    [0, 2.023, 0.684, 0.536, 2.066, 0.551, 0.531, 0.004],
+    [0.2, 1.949, 0.717, 0.62, 2.017, 0.552, 0.617, 0.019],
+    [0.4, 1.848, 0.763, 0.705, 1.958, 0.554, 0.696, 0.029],
+    [0.56, 1.76, 0.794, 0.772, 1.883, 0.557, 0.766, 0.032],
+    [0.68, 1.712, 0.8, 0.813, 1.814, 0.569, 0.818, 0.025],
+    [0.78, 1.676, 0.785, 0.86, 1.754, 0.601, 0.853, 0.015],
+    [0.87, 1.633, 0.762, 0.884, 1.677, 0.641, 0.885, 0.008],
+    [1, 1.551, 0.719, 0.892, 1.551, 0.719, 0.892, 0],
   ];
   const edges = lampRows[0].slice(1).map((_, k) => spline(lampRows, k + 1));
   for (const s of [-1, 1]) {
@@ -1128,20 +1256,20 @@ function createBoxster(paint) {
         curve((t) => optic(0.76 + 0.39 * t, 0.71, 0.011), 0.0011, light);
       } else oval(optic(0, 0, 0.02), [0.012, 0.012, 0.012], white);
     }
-    projector(-1.823, 0.807, 0.111, 0.109, 0.054, true);
-    projector(-1.97, 0.707, 0.076, 0.069, 0.035, false);
+    projector(-1.777, 0.804, 0.135, 0.104, 0.059, true);
+    projector(-2.002, 0.719, 0.088, 0.071, 0.038, false);
     // Fluted chrome reflector beneath the dipped-beam projector.
     patch(
       96,
       18,
       (u, v) => {
-        const q = 0.763 + u * 0.142;
-        const x = -2.023 + 0.091 * u ** 2 + v * (0.054 - 0.027 * u);
+        const q = 0.778 + u * 0.122;
+        const x = -2.074 + 0.106 * u ** 2 + v * (0.062 - 0.031 * u);
         return surface(x, s * q, -0.018 + 0.004 * sin(pi * v) + 0.001 * cos(26 * pi * u));
       },
       reflector,
     );
-    curve((t) => surface(-2.001 + 0.077 * t * t, s * (0.765 + 0.126 * t), -0.011), 0.0025, alloy);
+    curve((t) => surface(-2.055 + 0.096 * t * t, s * (0.765 + 0.126 * t), -0.011), 0.0025, alloy);
     reveal(radiator, s, 0.098);
     const bumper = (q, y, h = 0) => endPoint(front, s * q, y, h);
     // Two deep blades taper to the outer corner. A rounded leading edge
@@ -1225,7 +1353,7 @@ function createBoxster(paint) {
     const reverse = (u, v) => {
       const t = 0.021 + 0.84 * u + 0.013 * (2 * v - 1) ** 6;
       const bottom = 0.916 - 0.034 * u ** 5;
-      const bandWidth = (0.223 + 0.097 * u ** 3) * (1 - u ** 11);
+      const bandWidth = (0.236 + 0.128 * u ** 3) * (1 - u ** 9);
       return tail(t, bottom - (1 - v) * bandWidth, 0.0021);
     };
     patch(128, 20, reverse, reverseLens);
@@ -1234,9 +1362,9 @@ function createBoxster(paint) {
     line(
       [
         tail(1, 0),
-        sidePoint(1.67, 0.604, s, 0.003),
-        sidePoint(1.55, 0.57, s, 0.003),
-        sidePoint(1.468, 0.55, s, 0.003),
+        sidePoint(1.485, 0.685, s, 0.003),
+        sidePoint(1.421, 0.65, s, 0.003),
+        sidePoint(1.377, 0.636, s, 0.003),
       ],
       0.002,
       black,

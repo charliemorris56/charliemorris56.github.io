@@ -183,19 +183,20 @@ function streetScene() {
     return sprite;
   }
   const halos = [];
-  for (const { type, point } of car.userData.lamps) {
-    const light = (...params) => {
-      const source = bloom(lights, point, ...params);
-      halos.push({ source, type, opacity: source.material.opacity });
-    };
-    if (type === 'beam') {
-      light(0xadd6ff, 0.89, 0.89, 0.87);
-      light(0xd9edff, 1.12, 0.122, 0.43);
+  function attachLamps(lamps) {
+    for (const { type, point } of lamps) {
+      const light = (...params) => {
+        const source = bloom(lights, point, ...params);
+        halos.push({ source, type, opacity: source.material.opacity });
+      };
+      if (type === 'beam') {
+        light(0xadd6ff, 0.89, 0.89, 0.87);
+        light(0xd9edff, 1.12, 0.122, 0.43);
+      }
+      if (type === 'running') light(0x91c9ff, 0.62, 0.22, 0.53);
+      if (type === 'tail') light(0xff200d, 0.98, 0.63, 0.67);
     }
-    if (type === 'running') light(0x91c9ff, 0.62, 0.22, 0.53);
-    if (type === 'tail') light(0xff200d, 0.98, 0.63, 0.67);
   }
-
   const pole = new THREE.MeshBasicMaterial({ color: 0x0c101a });
   const fixtures = [];
   const foot = new THREE.CylinderGeometry(0.11, 0.155, 0.92, 12);
@@ -323,5 +324,5 @@ function streetScene() {
     update(photoCamera);
     renderer.render(street, photoCamera);
   }
-  return { lights, world: street, update, drawPhoto };
+  return { lights, world: street, update, drawPhoto, attachLamps };
 }

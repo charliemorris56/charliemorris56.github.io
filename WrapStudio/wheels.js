@@ -121,20 +121,24 @@ function createWheels({
   const T = THREE,
     { sin, cos, PI } = Math;
   const tau = PI * 2;
-  const silver = material(0xe6e7e8, 0.46, 0.277);
-  const inside = material(0x353537, 0.44, 0.4);
-  const barrel = material(0x242528, 0.32, 0.58);
+  const silver = material(0xf7f8fa, 0.34, 0.23);
+  silver.envMapIntensity = 1.22;
+  const inside = material(0x4c4d50, 0.6, 0.3);
+  const barrel = material(0x111214, 0.2, 0.73);
+  barrel.envMapIntensity = 0.18;
+  const edge = material(0xe7eaec, 0.66, 0.16);
+  const fastener = material(0xb8b5ac, 0.56, 0.32);
   const cavity = new T.MeshBasicMaterial({ color: 0x09090a, side: T.DoubleSide });
   // A single machined face. Each group has two narrow radial slots and shares
   // the larger curved opening and a 130 mm bolt circle with the next group.
   function casting() {
     const disc = new T.Shape();
-    disc.moveTo(0.248, 0);
+    disc.moveTo(0.249, 0);
     for (let j = 1; j < 180; j++)
-      disc.lineTo(0.248 * cos((tau * j) / 180), 0.248 * sin((tau * j) / 180));
+      disc.lineTo(0.249 * cos((tau * j) / 180), 0.249 * sin((tau * j) / 180));
     disc.closePath();
     const hub = new T.Path();
-    hub.absarc(0, 0, 0.033, 0, tau, true);
+    hub.absarc(0, 0, 0.035, 0, tau, true);
     disc.holes.push(hub);
     const points = [];
     for (let i = 0; i < 5; i++) {
@@ -154,34 +158,34 @@ function createWheels({
       hole(mid, ({ start, curve }) => {
         start(-0.078, 0.216);
         curve(-0.09, 0.211, -0.089, 0.201, -0.082, 0.191);
-        curve(-0.057, 0.151, -0.041, 0.122, -0.019, 0.097);
-        curve(-0.011, 0.085, 0.011, 0.085, 0.019, 0.097);
-        curve(0.041, 0.122, 0.057, 0.151, 0.082, 0.191);
+        curve(-0.056, 0.151, -0.043, 0.126, -0.022, 0.103);
+        curve(-0.011, 0.091, 0.011, 0.091, 0.022, 0.103);
+        curve(0.043, 0.126, 0.056, 0.151, 0.082, 0.191);
         curve(0.089, 0.201, 0.09, 0.211, 0.078, 0.216);
         curve(0.036, 0.233, -0.036, 0.233, -0.078, 0.216);
       });
       for (const s of [-1, 1]) {
         hole(a, ({ start, curve }) => {
-          start(s * 0.006, 0.067);
-          curve(s * 0.006, 0.047, s * 0.019, 0.045, s * 0.024, 0.065);
-          curve(s * 0.032, 0.097, s * 0.033, 0.19, s * 0.033, 0.216);
-          curve(s * 0.033, 0.233, s * 0.009, 0.235, s * 0.009, 0.217);
-          curve(s * 0.009, 0.154, s * 0.006, 0.106, s * 0.006, 0.067);
+          start(s * 0.008, 0.076);
+          curve(s * 0.007, 0.051, s * 0.022, 0.049, s * 0.025, 0.074);
+          curve(s * 0.031, 0.111, s * 0.032, 0.19, s * 0.032, 0.216);
+          curve(s * 0.032, 0.232, s * 0.011, 0.233, s * 0.011, 0.217);
+          curve(s * 0.011, 0.154, s * 0.009, 0.106, s * 0.008, 0.076);
         });
       }
       const x = -sin(mid) * 0.065,
         y = cos(mid) * 0.065;
       const bore = new T.Path();
-      bore.absarc(x, y, 0.0143, 0, tau, true);
+      bore.absarc(x, y, 0.0152, 0, tau, true);
       disc.holes.push(bore);
       points.push([x, y]);
     }
     const geo = new T.ExtrudeGeometry(disc, {
       depth: 0.026,
-      bevelSize: 0.0015,
-      bevelThickness: 0.0016,
+      bevelSize: 0.0023,
+      bevelThickness: 0.0026,
       bevelSegments: 3,
-      curveSegments: 9,
+      curveSegments: 12,
     });
     // Raise the spoke shoulders and roll them back into the outer rim.
     // Transform the normals with the same radial profile as the vertices.
@@ -189,8 +193,9 @@ function createWheels({
       n = geo.attributes.normal;
     const depth = (r) =>
       0.057 +
-      0.032 * T.MathUtils.smoothstep(r, 0.04, 0.167) -
-      0.008 * T.MathUtils.smoothstep(r, 0.182, 0.249);
+      0.032 * T.MathUtils.smoothstep(r, 0.039, 0.143) -
+      0.012 * T.MathUtils.smoothstep(r, 0.152, 0.236) +
+      0.003 * T.MathUtils.smoothstep(r, 0.232, 0.249);
     const normal = new T.Vector3();
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i),
@@ -212,17 +217,17 @@ function createWheels({
       obj.position.z = z;
       return obj;
     }
-    cap(0.035, 0.036, 0.084, 0.006, inside);
-    cap(0.033, 0.033, 0.087, 0.005, silver);
-    const badge = mesh(new T.PlaneGeometry(0.037, 0.049), crest, result);
+    cap(0.037, 0.0375, 0.084, 0.006, inside);
+    cap(0.035, 0.035, 0.087, 0.005, silver);
+    const badge = mesh(new T.PlaneGeometry(0.035, 0.046), crest, result);
     badge.position.z = 0.0897;
     for (const [x, y] of points) {
       const socket = cap(0.0146, 0.0146, 0.053, 0.024, cavity, 26);
       socket.position.set(x, y, 0.053);
-      const bolt = cap(0.0093, 0.01, 0.069, 0.011, inside, 6);
-      bolt.position.set(x, y, 0.069);
-      const head = cap(0.007, 0.0093, 0.075, 0.002, barrel, 6);
-      head.position.set(x, y, 0.075);
+      const bolt = cap(0.0093, 0.01, 0.073, 0.015, fastener, 6);
+      bolt.position.set(x, y, 0.073);
+      const head = cap(0.007, 0.0093, 0.081, 0.002, silver, 6);
+      head.position.set(x, y, 0.081);
     }
     const valve = cap(0.0043, 0.005, 0, 0.022, black, 16);
     valve.rotation.x = 0.29;
@@ -238,9 +243,30 @@ function createWheels({
     tile.width = 2048;
     tile.height = 512;
     const c = tile.getContext('2d');
-    c.fillStyle = '#888888';
-    c.fillRect(0, 0, 2048, 512);
     const shoulder = (512 * outer) / total;
+    // Moulded sidewall, bead shadow and the rougher shoulder blocks.
+    const rubber = c.createLinearGradient(0, 0, 0, 512);
+    for (const [d, tone] of [
+      [0, '#111'],
+      [0.13, '#222'],
+      [0.18, '#535353'],
+      [0.36, '#727272'],
+      [0.62, '#8b8b8b'],
+      [0.9, '#9f9f9f'],
+      [1, '#6b6b6b'],
+    ]) {
+      const pos = (d * shoulder) / 512;
+      rubber.addColorStop(pos, tone);
+      rubber.addColorStop(1 - pos, tone);
+    }
+    c.fillStyle = rubber;
+    c.fillRect(0, 0, 2048, 512);
+    let seed = 19;
+    for (let i = 0; i < 37000; i++) {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      c.fillStyle = i % 2 ? '#ffffff10' : '#0000001a';
+      c.fillRect(seed % 2048, seed >>> 23, 1.7, 1.2);
+    }
     for (const side of [1, -1]) {
       c.save();
       if (side < 0) {
@@ -255,39 +281,41 @@ function createWheels({
         c.lineTo(2048, y);
         c.stroke();
       }
-      c.fillStyle = '#dedede';
-      c.font = 'bold 26px Arial';
+      c.fillStyle = '#ababab';
+      c.font = 'bold 24px Arial';
       c.textAlign = 'center';
       for (let i = 0; i < 4; i++) {
         c.fillText(i % 2 ? 'RADIAL   •   TUBELESS' : size, 256 + 512 * i, shoulder * 0.58);
       }
       for (let i = -1; i <= 64; i++) {
         const x = i * 32;
-        c.strokeStyle = '#414141';
-        c.lineWidth = 3.5;
+        c.strokeStyle = '#191919';
+        c.lineWidth = 5;
         c.beginPath();
-        c.moveTo(x, shoulder - 3);
+        c.moveTo(x, shoulder - 25);
         c.quadraticCurveTo(x - 10, shoulder + 36, x + 2, shoulder + 53);
         c.moveTo(x + 5, shoulder + 71);
         c.lineTo(x + 16, shoulder + 97);
         c.moveTo(x + 17, shoulder + 113);
         c.lineTo(x + 8, 253);
         c.stroke();
-        c.strokeStyle = '#666';
-        c.lineWidth = 1.5;
+        c.strokeStyle = '#373737';
+        c.lineWidth = 2.8;
         c.beginPath();
-        c.moveTo(x + 14, shoulder + 6);
+        c.moveTo(x + 14, shoulder - 14);
         c.lineTo(x + 10, shoulder + 37);
         c.stroke();
       }
       c.restore();
     }
-    const mat = material(0x333235, 0.02, 0.76);
+    const mat = material(0x32343a, 0.03, 0.62);
+    mat.envMapIntensity = 0.56;
     const map = new T.CanvasTexture(tile);
     map.wrapS = T.RepeatWrapping;
     mat.map = map;
     mat.bumpMap = map;
-    mat.bumpScale = 0.0013;
+    map.anisotropy = 4;
+    mat.bumpScale = 0.0037;
     return mat;
   }
 
@@ -318,7 +346,7 @@ function createWheels({
         c.fill();
       }
     }
-    const mat = material(0xffffff, 0.49, 0.36);
+    const mat = material(0xb6b5b2, 0.61, 0.45);
     mat.map = new T.CanvasTexture(tile);
     mat.map.colorSpace = T.SRGBColorSpace;
     return mat;
@@ -386,14 +414,24 @@ function createWheels({
     const total = dist[dist.length - 1];
     const tyre = new T.LatheGeometry(profile, 224);
     const { position, uv } = tyre.attributes;
+    const occlusion = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
     for (let i = 0; i < position.count; i++) {
-      uv.setY(i, dist[i % profile.length] / total);
+      const t = dist[i % profile.length] / total;
+      uv.setY(i, t);
+      const shade =
+        1 -
+        0.65 * T.MathUtils.smoothstep(-position.getZ(i), 0.12, radius) -
+        0.59 * T.MathUtils.smoothstep(position.getZ(i), 0.24, radius);
+      occlusion.setXYZ(i, shade, shade, shade);
       // Gradually flatten the contact patch without moving the axle centre.
       const h = radius - position.getZ(i);
       if (h < 0.013) position.setZ(i, radius - Math.max(0, h * 2 - 0.013));
     }
     const size = Math.round(axle.tyreWidth * 1000) + ' / 35  ZR 19';
-    mesh(tyre, tyreMaterial(size, total, dist[6]), group).rotation.x = PI / 2;
+    tyre.setAttribute('color', occlusion);
+    const rubber = tyreMaterial(size, total, dist[6]);
+    rubber.vertexColors = true;
+    mesh(tyre, rubber, group).rotation.x = PI / 2;
     function barrelSection(points, mat) {
       const geo = new T.LatheGeometry(
         points.map(([r, z]) => new T.Vector2(r, z)),
@@ -415,11 +453,33 @@ function createWheels({
     barrelSection(
       [
         [0.239, 0.092],
-        [0.247, 0.097],
-        [0.249, 0.105],
-        [0.248, 0.109],
-        [0.246, 0.111],
-        [0.243, 0.11],
+        [0.25, 0.098],
+        [0.254, 0.104],
+        [0.254, 0.111],
+        [0.252, 0.115],
+        [0.249, 0.116],
+        [0.245, 0.114],
+        [0.243, 0.109],
+      ],
+      edge,
+    );
+    // Polished bead seat just inside the rim. A darker step separates the
+    // outer lip from the through-openings when viewed obliquely.
+    barrelSection(
+      [
+        [0.224, 0.052],
+        [0.224, 0.073],
+        [0.226, 0.08],
+        [0.234, 0.081],
+      ],
+      inside,
+    );
+    barrelSection(
+      [
+        [0.223, 0.048],
+        [0.222, 0.058],
+        [0.223, 0.062],
+        [0.226, 0.063],
       ],
       chrome,
     );
@@ -435,12 +495,24 @@ function createWheels({
     const caliper = mesh(caliperShape, red, group);
     caliper.position.set(side * (axle.discRadius - 0.023), 0.016, 0.041);
     caliper.rotation.z = side > 0 ? 0.12 : PI - 0.12;
-    const lettering = mesh(new T.PlaneGeometry(0.108, 0.018), caliperInk, group);
+    // Raised piston housings, a centre bridge and exposed retaining hardware.
+    for (const dir of [-1, 1]) {
+      const piston = mesh(new T.CylinderGeometry(0.024, 0.026, 0.018, 32), red, caliper);
+      piston.rotation.x = PI / 2;
+      piston.position.set(0.012, dir * 0.052, 0.014);
+      const pin = mesh(new T.CylinderGeometry(0.004, 0.005, 0.005, 12), chrome, caliper);
+      pin.rotation.x = PI / 2;
+      pin.position.set(0.012, dir * 0.067, 0.024);
+    }
+    const bridge = mesh(new T.BoxGeometry(0.034, 0.104, 0.012), red, caliper);
+    bridge.position.z = 0.019;
+    const lettering = mesh(new T.PlaneGeometry(0.105, 0.018), caliperInk, group);
     lettering.position.copy(caliper.position);
-    lettering.position.z = 0.0643;
+    lettering.position.z = 0.0666;
     lettering.rotation.z = caliper.rotation.z + PI / 2;
     const rim = face.clone();
-    rim.rotation.z = x < 0 ? 0.103 : 0.658;
+    // Match the split-spoke positions in side.jpg. The centre caps turn with the rim.
+    rim.rotation.z = x < 0 ? -0.243 : 0.59;
     group.add(rim);
     group.position.set(x, radius, axle.track / 2);
     group.scale.z = axle.tyreWidth / 0.238;

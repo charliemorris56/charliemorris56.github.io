@@ -146,6 +146,74 @@
   color: var(--accent);
   font-size: 18px;
 }
+.comparison {
+  --split: 50%;
+  position: relative;
+  overflow: hidden;
+  margin-top: 18px;
+  aspect-ratio: 2;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #282b33;
+  user-select: none;
+}
+.comparison:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.comparison img,
+.comparison .render,
+.comparison .reference,
+#split {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.comparison .render {
+  clip-path: inset(0 calc(100% - var(--split)) 0 0);
+}
+.comparison .reference b {
+  right: 4%;
+}
+.comparison .render b {
+  left: 4%;
+}
+.comparison b {
+  position: absolute;
+  top: 6%;
+  color: white;
+  font-size: 13px;
+}
+.comparison .divider {
+  position: absolute;
+  width: 2px;
+  inset: 0 auto 0 var(--split);
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow: 0 0 7px #0006;
+}
+.comparison svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #17191f;
+  padding: 5px;
+  background: white;
+  box-shadow: 0 1px 9px #0005;
+}
+#split {
+  width: 100%;
+  height: 100%;
+  cursor: ew-resize;
+  opacity: 0;
+  touch-action: pan-y;
+  margin: 0;
+}
 .guide-content p + p {
   margin-top: 12px;
 }
@@ -364,7 +432,7 @@ h1 {
   font-size: 15px;
 }
 .model span,
-.hint span {
+.hint span:not([id]) {
   margin: 0 5px;
 }
 .tools {
@@ -427,26 +495,22 @@ h1 {
 #stage:not(.photos) #photo-zoom,
 .photos #spin,
 .photos #roof,
-.photos .hint,
 .photos [data-view='perspective'],
 .photos [data-view='top'],
 .photos [data-view='cabin'] {
   display: none;
 }
 .photos #scene {
-  cursor: zoom-in;
-}
-.photos.zoomed #scene {
   cursor: grab;
 }
-.photos.zoomed #scene:active {
+.photos #scene:active {
   cursor: grabbing;
 }
 #stage.photos.cutout {
   background: repeating-conic-gradient(var(--surface) 0 25%, var(--control) 25% 50%) 0 0 / 34px 34px;
 }
 .photos #views {
-  bottom: 5%;
+  bottom: 9%;
 }
 .photos #views [data-view] {
   min-width: 74px;
@@ -795,6 +859,15 @@ input[type='range'] {
     padding: 0 10px;
   }
   .hint {
+    display: none;
+  }
+  .photos .hint {
+    display: flex;
+    bottom: 2.4%;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .photos .hint svg {
     display: none;
   }
   #views {

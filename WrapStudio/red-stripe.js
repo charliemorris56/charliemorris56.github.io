@@ -104,6 +104,7 @@ function racingMaterial(base, pillar = false) {
         #include <opaque_fragment>
       `,
         );
+    reflectSky(shader);
   };
   return mat;
 }

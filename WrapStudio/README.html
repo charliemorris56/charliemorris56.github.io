@@ -41,7 +41,7 @@
       </p>
 
       <nav class="examples" aria-label="Example previews">
-        <a href="index.html?design=alpine-dusk&amp;mode=photo&amp;view=side">
+        <a href="index.html?design=alpine-dusk&amp;mode=photo&amp;view=side&amp;tilt=65%2C-25">
           <img
             src="guide-photo.webp"
             width="800"
@@ -89,17 +89,51 @@
         </ol>
       </section>
 
+      <section id="compare">
+        <h2>Compare the side view</h2>
+        <p id="compare-help">
+          Drag the divider or use the arrow keys to compare the 3D model with the side photo. Both show
+          the original black finish.
+        </p>
+        <div class="comparison">
+          <div class="reference">
+            <img src="side-photo.webp" width="1600" height="800" alt="Black Boxster in the side photo" />
+            <b>Photo</b>
+          </div>
+          <div class="render">
+            <img src="side-3d.webp" width="1600" height="800" alt="3D Boxster from the same angle" />
+            <b>3D</b>
+          </div>
+          <div class="divider" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4" /></svg>
+          </div>
+          <input
+            id="split"
+            type="range"
+            min="0"
+            max="100"
+            value="50"
+            aria-label="3D model coverage"
+            aria-describedby="compare-help"
+          />
+        </div>
+      </section>
       <section>
         <h2>Inspect the fit</h2>
         <p>
-          <strong>3D</strong> lets you drag to rotate and scroll or pinch to zoom. Pick
-          <strong>Cabin</strong> to lower the black roof and see the red interior.
+          Choose <strong>Side</strong> and switch between <strong>3D</strong> and
+          <strong>Photo</strong> to compare the wrap from a similar viewpoint. In 3D, drag to rotate or
+          pick <strong>Cabin</strong>
+          to lower the black roof and see the red interior.
         </p>
         <p>
-          <strong>Photo</strong> shows the same wrap on the front, side or rear cutout. Click or tap a
-          detail to zoom, drag to pan and tap again to fit the car. You can also pinch, scroll or use the
-          zoom buttons. With the preview focused, left and right switch photos, + and − zoom, and 0 fits
-          the car.
+          <strong>Drag a photo at 100% to tilt it.</strong> The camera moves a little in each direction.
+          Tap a detail to zoom in, then drag to pan. Pinch, scroll or use the zoom buttons to adjust the
+          scale. The centre button between − and + restores the original view.
+        </p>
+        <p>
+          With the preview focused, hold Shift and press an arrow key to tilt. Left and right switch
+          photos, + and − zoom, and 0 resets the view.
         </p>
         <p>
           <strong>Night</strong> switches on street lighting in either view. The sun and moon button in
@@ -115,8 +149,8 @@
           transparent background, even when zoomed in.
         </p>
         <p>
-          <strong>Copy link</strong> shares a built-in design with the selected view preset, lighting,
-          colour and finish. For a custom angle or an uploaded image, save a PNG. Uploads stay in your
+          <strong>Copy link</strong> shares the design, view preset, photo tilt, lighting, colour and
+          finish. To share a manual 3D angle, a close-up or an upload, save a PNG. Uploads stay in your
           browser and are cleared when you reset, reload or leave the page.
         </p>
       </section>
@@ -126,8 +160,9 @@
         <p>
           The 3D body follows the 2009 Boxster dimensions. The wheel size is estimated from owner photos.
           Photo mode uses AI-assisted cutouts of those photos with the backgrounds removed, reflections
-          cleaned up and registration replaced. Lighting and wrap placement are estimates. Use measured
-          panel templates for vinyl production.
+          cleaned up and registration replaced. Estimated depth gives each photo a small range of
+          movement. Edges may stretch near the limits. Use 3D to see the other side. Lighting and wrap
+          placement are approximate. Use measured panel templates for vinyl production.
         </p>
       </section>
 
@@ -136,6 +171,16 @@
     <footer>Wrap Studio · A personal Boxster wrap preview</footer>
     <script>
       document.querySelectorAll('svg').forEach((icon) => icon.setAttribute('viewBox', '0 0 24 24'));
+      const split = document.querySelector('#split');
+      function compare() {
+        split.parentElement.style.setProperty('--split', split.value + '%');
+        split.setAttribute(
+          'aria-valuetext',
+          split.value + '% model, ' + (100 - split.value) + '% photo',
+        );
+      }
+      split.addEventListener('input', compare);
+      compare();
       const themeButton = document.querySelector('#theme');
       for (const link of document.querySelectorAll('a[href="index.html"]'))
         link.search = location.search;

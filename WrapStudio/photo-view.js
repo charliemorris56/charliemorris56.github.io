@@ -68,7 +68,7 @@ function photoSurface(view, width, height) {
       y = bumper(v) + 0.085 * corner * smoothstep(0.46, 0.68, bumper(v));
     }
     body.setXYZ(i, x, y, z);
-    repeat.setXY(i, ...car.userData.photoRepeat({ x, y, z }, view));
+    repeat.setXY(i, ...boxsterSurface.photoRepeat({ x, y, z }, view));
   }
   geometry.setAttribute('body', body);
   const maps = panelCoordinates(body, repeat);
@@ -107,6 +107,20 @@ function loadPhotoSource() {
   return photoSource;
 }
 
+// Both Side buttons use this framing so the controls, canvas aspect and
+// available space cause the same shift in 3D and in the reference photo.
+function photoFrame(view, ratio) {
+  const h = canvas.clientHeight;
+  const tools = document.querySelector('.tools').offsetHeight;
+  const views = $('views').offsetHeight;
+  const fit = (ratio * h) / canvas.clientWidth;
+  const [cap, fraction, centre] =
+    view === 'side' ? [0.892, 0.83, 0.07] : view === 'front' ? [0.731, 0.91, 0.018] : [0.825, 0.8, 0.02];
+  const room = Math.max(0.32, 0.9 - (tools + views + 22) / h);
+  const y = Math.min(cap, 0.904 / fit, room / fraction);
+  return { x: y * fit, y, lift: (views - tools) / h + y * centre };
+}
+
 function createPhotoView() {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
@@ -126,6 +140,7 @@ function createPhotoView() {
     printMatrix: { value: new THREE.Matrix3() },
     frameScale: { value: scale },
     frameOffset: { value: offset },
+    contactShift: { value: new THREE.Vector4() },
   };
 
   const shadowMaterial = new THREE.ShaderMaterial({
@@ -142,19 +157,23 @@ function createPhotoView() {
       }`,
     fragmentShader: `
       varying vec2 plate;
+      uniform vec4 contactShift;
       uniform int angle;
+      vec2 ground;
       uniform bool night;
       float shade(vec2 origin,vec2 spread) {
-        vec2 p=(plate-origin)/spread;
+        vec2 p=(ground-origin)/spread;
         return exp(-dot(p,p));
       }
       void main() {
+        float t=angle==0?(plate.x-.154)/.596:(plate.x-.115)/.77;
+        ground=plate-mix(contactShift.xy,contactShift.zw,clamp(t,0.,1.));
         float d;
         if (angle==0) {
           // y grows down the plate
-          float y=plate.y-.208*(plate.x-.5);
+          float y=ground.y-.208*(ground.x-.5);
           float floor=(y-.812)/.155;
-          d=1.16*exp(-floor*floor-pow(abs(plate.x-.50)/.45,4.));
+          d=1.16*exp(-floor*floor-pow(abs(ground.x-.50)/.45,4.));
           d+=1.6*shade(vec2(.154,.812),vec2(.076,.024));
           d+=1.7*shade(vec2(.75,.938),vec2(.087,.027));
         } else {
@@ -291,9 +310,11 @@ function createPhotoView() {
   subject.frustumCulled = false;
   subject.renderOrder = 1;
   scene.add(subject);
+  const move = photoMotion(scene, subject, camera, scale, offset);
   async function load(view) {
     if (plates.has(view)) return;
-    const sources = await loadPhotoSource();
+    const [sources, hasDepth] = await Promise.all([loadPhotoSource(), loadPhotoDepth()]);
+    zoomPhoto.setDepth(hasDepth);
     const image = new Image();
     image.src = sources[view];
     await image.decode();
@@ -321,32 +342,21 @@ function createPhotoView() {
     values.useInk.value = !!paint.map;
     values.rough.value = paint.roughness;
     if (paint.map) values.printMatrix.value.copy(paint.map.matrix);
-    const aspect = canvas.clientWidth / canvas.clientHeight;
-    const fit = width / height / aspect;
-    // Preserve the space between controls on short landscape screens.
-    const h = canvas.clientHeight,
-      tools = document.querySelector('.tools').offsetHeight,
-      views = $('views').offsetHeight;
-    const [cap, fraction, centre] =
-      view === 'side'
-        ? [0.892, 0.83, 0.07]
-        : view === 'front'
-          ? [0.731, 0.91, 0.018]
-          : [0.825, 0.8, 0.02];
-    const room = Math.max(0.32, 0.9 - (tools + views + 22) / h);
-    scale.y = Math.min(cap, 0.904 / fit, room / fraction);
-    scale.x = scale.y * fit;
-    offset.set(0, (views - tools) / h + scale.y * centre);
+    const framing = photoFrame(view, width / height);
+    scale.set(framing.x, framing.y);
+    offset.set(0, framing.lift);
     contact.visible = !transparent;
     scene.background = transparent ? null : background;
-    if (night && !transparent) street.drawPhoto(view, scale.x);
     if (exporting && transparent) {
-      scale.set(1, 1);
+      // Preserve the entire projected silhouette on transparent exports.
+      scale.setScalar(1 - 0.07 * Math.min(1, zoomPhoto.tilt.length()));
       offset.set(0, 0);
     } else {
       scale.multiplyScalar(zoomPhoto.scale);
       offset.multiplyScalar(zoomPhoto.scale).add(zoomPhoto.offset);
     }
+    move(plate, view, night, zoomPhoto.tilt);
+    if (night && !transparent) street.drawPhoto(view, framing.x);
     renderer.autoClear = !night || transparent;
     try {
       renderer.render(scene, camera);
@@ -362,6 +372,8 @@ function createPhotoView() {
 function photoControls() {
   const offset = new THREE.Vector2();
   const centre = new THREE.Vector2();
+  const tilt = new THREE.Vector2();
+  let depthReady = false;
   let scale = 1,
     start = null,
     moved = false;
@@ -370,7 +382,15 @@ function photoControls() {
     const limit = scale - 1;
     offset.clampScalar(-limit, limit);
     $('stage').classList.toggle('zoomed', scale > 1);
-    $('fit').textContent = Math.round(100 * scale) + '%';
+    const tilted = tilt.lengthSq() > 0;
+    $('fit').textContent = tilted && scale === 1 ? 'Reset' : Math.round(100 * scale) + '%';
+    $('drag-hint').textContent = photoMode
+      ? scale > 1
+        ? 'Drag to pan'
+        : depthReady
+          ? 'Drag to tilt'
+          : 'Click to zoom'
+      : 'Drag to rotate';
     $('zoom-out').disabled = scale <= 1;
     $('zoom-in').disabled = scale >= 4;
     draw();
@@ -384,9 +404,18 @@ function photoControls() {
     scale = next;
     update();
   }
-  function reset() {
+  function tiltQuery() {
+    const x = Math.round(100 * tilt.x),
+      y = Math.round(100 * tilt.y);
+    return (x || y) && [x, y].join(',');
+  }
+  function reset(initialTilt = null) {
     start = null;
     fingers.clear();
+    tilt.set(0, 0);
+    if (initialTilt && /^-?\d{1,3},-?\d{1,3}$/.test(initialTilt)) {
+      tilt.fromArray(initialTilt.split(',').map(Number)).multiplyScalar(0.01).clampScalar(-1, 1);
+    }
     scale = 1;
     update();
   }
@@ -435,7 +464,9 @@ function photoControls() {
     const next = gesture();
     if (!moved && start.anchor.distanceTo(next.anchor) < 0.009) return;
     moved = true;
-    offset.add(next.anchor).sub(start.anchor);
+    if (depthReady && scale === 1 && !next.distance && fingers.size === 1) {
+      tilt.addScaledVector(next.anchor.clone().sub(start.anchor), 1.62).clampScalar(-1, 1);
+    } else offset.add(next.anchor).sub(start.anchor);
     if (next.distance && start.distance) zoom(next.distance / start.distance, next.anchor);
     else update();
     start = next;
@@ -447,15 +478,31 @@ function photoControls() {
       else reset();
     }
     start = gesture();
+    if (!start && e.type === 'pointerup') syncLink(active);
     moved = true;
   }
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('lostpointercapture', release);
-  $('fit').onclick = reset;
+  function fit() {
+    reset();
+    syncLink(active);
+  }
+  $('fit').onclick = fit;
   $('zoom-out').onclick = () => zoom(0.8);
   $('zoom-in').onclick = () => zoom(1.25);
   function key(event) {
+    if (event.shiftKey && depthReady && event.key.startsWith('Arrow')) {
+      if (event.key === 'ArrowRight') tilt.x += 0.25;
+      if (event.key === 'ArrowLeft') tilt.x -= 0.25;
+      if (event.key === 'ArrowDown') tilt.y -= 0.25;
+      if (event.key === 'ArrowUp') tilt.y += 0.25;
+      tilt.clampScalar(-1, 1);
+      update();
+      syncLink(active);
+      event.preventDefault();
+      return true;
+    }
     switch (event.key) {
       case '+':
       case '=':
@@ -465,7 +512,7 @@ function photoControls() {
         zoom(0.8);
         break;
       case '0':
-        reset();
+        fit();
         break;
       default:
         return false;
@@ -478,6 +525,13 @@ function photoControls() {
       return scale;
     },
     offset,
+    tilt,
+    tiltQuery,
+    setDepth(value) {
+      depthReady = value;
+      if (!value && tilt.lengthSq()) fit();
+      update();
+    },
     reset,
     key,
   };

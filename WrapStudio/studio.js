@@ -30,15 +30,23 @@ const paint = new T.MeshPhysicalMaterial({
   clearcoat: 0.62,
   clearcoatRoughness: 0.1,
 });
-const car = createBoxster(paint);
-scene.add(car);
+let car;
 
-// Procedural studio lighting. The soft boxes are visible as reflections
-// in the glass and paint without loading an external HDR panorama.
+// The studio blends broad highlights with an overcast panorama. Keep the
+// environment independent from the plain background and from night lighting.
 function studioEnvironment(night = false) {
   const w = 1024,
     h = 512,
     data = new Float32Array(w * h * 4);
+  let sky;
+  if (!night && typeof daySky !== 'undefined' && daySky.naturalWidth) {
+    const tile = document.createElement('canvas');
+    tile.width = w;
+    tile.height = h;
+    const ctx = tile.getContext('2d');
+    ctx.drawImage(daySky, 0, 0, w, h);
+    sky = ctx.getImageData(0, 0, w, h).data;
+  }
   const softbox = (x, y) => {
     if (Math.abs(x) > 1.7 || Math.abs(y) > 2) return 0;
     const xx = x * x,
@@ -84,6 +92,20 @@ function studioEnvironment(night = false) {
         data[offset + 3] = 1;
         continue;
       }
+      if (sky) {
+        // Equirectangular images start at the zenith. Reduce the ground
+        // bounce and keep the colour of the vinyl neutral in the shadows.
+        const k = 4 * ((h - j - 1) * w + i);
+        const level = sky[k + 1] / 255;
+        const power = 0.24 + 0.76 * T.MathUtils.smoothstep(y, -0.045, 0.074);
+        const reflection = 3.75 * level ** 3 * power;
+        const fill = l * 0.085;
+        data[offset] = fill + reflection * (0.56 + (0.34 * sky[k]) / (sky[k + 1] + 1));
+        data[offset + 1] = fill + reflection;
+        data[offset + 2] = fill + reflection * (0.78 + (0.34 * sky[k + 2]) / (sky[k + 1] + 1));
+        data[offset + 3] = 1;
+        continue;
+      }
       data[offset] = l * 0.982;
       data[offset + 1] = l;
       data[offset + 2] = l * 1.032;
@@ -94,9 +116,47 @@ function studioEnvironment(night = false) {
   env.needsUpdate = true;
   return env;
 }
-const daylight = studioEnvironment();
-let studioBackdrop, street;
-scene.environment = daylight;
+let studioBackdrop, street, daylight;
+// The filtered environment supplies indirect light. Re-sample the original
+// panorama for the narrow reflection lobe on clear glass and polished paint.
+const skyReflection = { value: null };
+const daylightReflection = { value: 0 };
+function reflectSky(shader, glass = false) {
+  shader.uniforms.skyReflection = skyReflection;
+  shader.uniforms.daylightReflection = daylightReflection;
+  shader.fragmentShader =
+    'uniform sampler2D skyReflection; uniform float daylightReflection;\n' +
+    shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      if(daylightReflection>0.0) {
+        vec3 r = inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+        vec2 uvSky = vec2(atan(r.z,r.x)*0.15915494,asin(clamp(r.y,-1.,1.))*0.31830989)+0.5;
+        vec3 encoded = texture2D(skyReflection,uvSky,-.8).rgb;
+        vec3 source = encoded*encoded*encoded*5.835;
+        float sky = smoothstep(-.024,.055,r.y);
+        float intensity = max(.0, source.g-.37);
+        vec3 live = vec3(.86,.94,1.12)*pow(intensity,1.5)*sky;
+        ${
+          glass
+            ? 'outgoingLight = outgoingLight*.61 + live*.152;'
+            : `
+          float inkLight = dot(diffuseColor.rgb,vec3(.333));
+          // A trace of diffuse and reflected ground light on the black
+          // basecoat keeps its flanks legible below the horizon.
+          float black = 1.-smoothstep(.0,.026,inkLight);
+          outgoingLight += black * (.0026 + .012*min(.2,source.g));
+          #ifdef USE_CLEARCOAT
+            float gloss = clearcoat*clearcoat*(1.-smoothstep(.003,.44,inkLight));
+            outgoingLight += live*.192*gloss;
+          #endif
+        `
+        }
+      }
+      #include <opaque_fragment>
+    `,
+    );
+}
 scene.environmentIntensity = 0.68;
 function studioTexture(shadow, dark = false) {
   const tile = document.createElement('canvas');
@@ -162,15 +222,6 @@ function shadow(x, z, w, d, opacity) {
   plane.rotation.x = -Math.PI / 2;
   scene.add(plane);
 }
-shadow(0.05, 0, 6.35, 3.05, 0.52);
-shadow(0, 0, 5.48, 2.49, 0.95);
-for (const { x, track, tyreWidth } of car.userData.axles) {
-  shadow(x, 0, 2.67, 2.576, 0.63);
-  for (const s of [-1, 1]) {
-    shadow(x, track * 0.5 * s, 0.88, tyreWidth * 1.85, 0.86);
-    shadow(x, track * 0.5 * s, 0.5, tyreWidth * 1.68, 1);
-  }
-}
 const key = new T.DirectionalLight(0xfffaf3, 1.02);
 key.position.set(-3, 6, 3);
 scene.add(key);
@@ -196,12 +247,6 @@ Object.assign(key.shadow.camera, {
 key.shadow.camera.updateProjectionMatrix();
 key.shadow.normalBias = 0.006;
 key.shadow.bias = -0.00035;
-car.traverse((obj) => {
-  if (!obj.isMesh || obj.material.transparent) return;
-  obj.castShadow = true;
-  obj.receiveShadow = true;
-});
-
 // Keep paint islands distinct from the mirrors, arch lips and A pillars.
 function panelCoordinates(pos, tile) {
   const maps = { tile };
@@ -229,16 +274,60 @@ const stripedPaint = racingMaterial(paint);
 stripedPaint.color = paint.color;
 const details = paint.clone(),
   panels = [];
-car.traverse((obj) => {
-  if (obj.material !== paint) return;
-  const geo = obj.geometry;
-  if (!geo.userData.body) {
-    obj.material = details;
-    return;
+// Photo links skip the two-million-triangle mesh, panel UV sets and
+// 3D light probes. Build those once on the first request for a full orbit.
+function ensureModel() {
+  if (car) return;
+  car = createBoxster(paint);
+  scene.add(car);
+  if (typeof daySky !== 'undefined' && daySky.naturalWidth) {
+    const sky = new T.Texture(daySky);
+    sky.wrapS = T.RepeatWrapping;
+    sky.needsUpdate = true;
+    skyReflection.value = sky;
+    daylightReflection.value = 1;
   }
-  const maps = panelCoordinates(geo.attributes.position, geo.attributes.uv);
-  panels.push({ obj, geo, maps });
-});
+  daylight = studioEnvironment();
+  scene.environment = daylight;
+
+  shadow(0.05, 0, 6.35, 3.05, 0.52);
+  shadow(0, 0, 5.48, 2.49, 0.95);
+  for (const { x, track, tyreWidth } of car.userData.axles) {
+    shadow(x, 0, 2.67, 2.576, 0.63);
+    for (const s of [-1, 1]) {
+      shadow(x, track * 0.5 * s, 0.88, tyreWidth * 1.85, 0.86);
+      shadow(x, track * 0.5 * s, 0.5, tyreWidth * 1.68, 1);
+    }
+  }
+
+  car.traverse((obj) => {
+    if (!obj.isMesh || obj.material.transparent) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+  });
+
+  car.traverse((obj) => {
+    if (obj.material !== paint) return;
+    const geo = obj.geometry;
+    if (!geo.userData.body) {
+      obj.material = details;
+      return;
+    }
+    const maps = panelCoordinates(geo.attributes.position, geo.attributes.uv);
+    panels.push({ obj, geo, maps });
+  });
+
+  if (street) street.attachLamps(car.userData.lamps);
+  if (nightMode) {
+    street.environment ??= studioEnvironment(true);
+    scene.environment = street.environment;
+    daylightReflection.value = 0;
+  }
+  car.userData.lightsOn(nightMode);
+  car.userData.setRoofOpen(roofOpen);
+  renderer.shadowMap.needsUpdate = true;
+  if (mapMode) dressPanels(mapMode);
+}
 
 let currentView = 'perspective',
   frame = 0;
@@ -250,12 +339,13 @@ let photoMode = false,
   photos = null;
 let cutout = false;
 const zoomPhoto = photoControls();
+if (matchMedia('(pointer: coarse)').matches) $('zoom-hint').textContent = 'Pinch to zoom';
 const photoAngles = ['front', 'side', 'rear'];
 const orbitHint = canvas.getAttribute('aria-label');
 const views = {
   perspective: [-1, 0.58, 1.58],
   front: [-1, 0.15, 0],
-  side: [0, 0.15, 1],
+  side: [0.201, 0.276, 1],
   rear: [1, 0.15, 0],
   top: [0, 1, 0.0001],
   cabin: [0.58, 1.22, 1],
@@ -263,7 +353,7 @@ const views = {
 let roofOpen = false;
 function setRoof(open) {
   roofOpen = open;
-  car.userData.setRoofOpen(open);
+  car?.userData.setRoofOpen(open);
   renderer.shadowMap.needsUpdate = true;
   $('roof').setAttribute('aria-pressed', open);
   $('roof').querySelector('span').textContent = open ? 'Raise roof' : 'Lower roof';
@@ -279,6 +369,7 @@ $('roof').onclick = () => {
 function renderPreview(exporting = false) {
   if (photoMode) photos?.draw(photoAngle, nightMode, scene.background, cutout, exporting);
   else {
+    ensureModel();
     if (nightMode) street.update(camera);
     renderer.render(scene, camera);
   }
@@ -311,11 +402,11 @@ function markView() {
 }
 let requestedPhoto = 0;
 const photoError = 'Couldn’t load that photo. Select Photo to try again.';
-async function preview(photo, angle = photoAngle, updateAddress = true) {
+async function preview(photo, angle = photoAngle, updateAddress = true, initialTilt = null) {
   const token = ++requestedPhoto;
   spin(false);
   photoMode = photo;
-  zoomPhoto.reset();
+  zoomPhoto.reset(initialTilt);
   if (photo && photoAngles.includes(angle)) photoAngle = angle;
   $('stage').classList.toggle('photos', photo);
   $('stage').setAttribute('aria-label', photo ? 'Photo preview' : '3D preview');
@@ -324,7 +415,7 @@ async function preview(photo, angle = photoAngle, updateAddress = true) {
     photo
       ? 'Boxster ' +
           photoAngle +
-          ' photo. Left and right change view. Click, pinch or use plus and minus to zoom. Press 0 to fit.'
+          ' photo. Drag or use Shift and the arrow keys to tilt. Left and right change view. Click, pinch or use plus and minus to zoom. Press 0 to fit.'
       : orbitHint,
   );
   mark('.preview-mode button', photo ? $('photo') : $('three'));
@@ -332,13 +423,11 @@ async function preview(photo, angle = photoAngle, updateAddress = true) {
   $('save').title =
     photo && cutout ? 'Save the whole car as a transparent PNG' : 'Save this view as a PNG';
   markView();
+  if (!photo) showView(photoAngle);
   if (updateAddress) syncLink(active);
   $('notice').hidden = !photo;
   $('save').disabled = photo;
-  if (!photo) {
-    if (!cameraEdited && currentView === 'perspective') showView('perspective');
-    return;
-  }
+  if (!photo) return;
   if ($('error').textContent === photoError) $('error').textContent = '';
   $('notice').textContent = 'Preparing photo…';
   try {
@@ -358,19 +447,22 @@ async function preview(photo, angle = photoAngle, updateAddress = true) {
 function setNight(on, updateAddress = true) {
   if (on && !street) {
     street = streetScene();
-    street.environment = studioEnvironment(true);
+    if (car) street.attachLamps(car.userData.lamps);
     scene.add(street.world, street.lights);
   }
   if (street) {
+    if (car && on) street.environment ??= studioEnvironment(true);
     street.lights.visible = street.world.visible = on;
     scene.environment = on ? street.environment : daylight;
     scene.background = on ? null : studioBackdrop;
+    scene.environmentIntensity = on ? 0.56 : 0.68;
     streetExposure.value = on ? 0.115 : 1;
+    daylightReflection.value = !on && skyReflection.value ? 1 : 0;
     key.color.set(on ? 0xffbd79 : 0xfffaf3);
     key.intensity = on ? 0.56 : 1.02;
     rim.color.set(on ? 0x80baff : 0xe6eeff);
     rim.intensity = on ? 0.62 : 0.85;
-    car.userData.lightsOn(on);
+    car?.userData.lightsOn(on);
     renderer.shadowMap.needsUpdate = true;
   }
   const reframe =
@@ -411,12 +503,26 @@ function showView(name, keepDirection = false) {
     : new T.Vector3(...(nightMode && name === 'perspective' ? [-1, 0.14, 1.58] : views[name]));
   const cabin = name === 'cabin';
   if (cabin) setRoof(true);
-  controls.target.set(cabin ? -0.066 : 0, cabin ? 0.82 : 0.62, 0);
-  const width = cabin ? 2.42 : name === 'front' || name === 'rear' ? 3.76 : 5.15;
-  const height = cabin ? 2.42 : name === 'top' ? 6.16 : 3.92;
-  // Looking down the length of the car needs extra space for the near bumper.
-  const distance =
-    Math.max(width / camera.aspect, height) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  camera.clearViewOffset();
+  let distance;
+  if (name === 'side') {
+    // Pinhole fit to the 1774 × 887 cutout using the wheel centres, sills,
+    // window edges and silhouette. Preserve the orbit pivot on the vehicle.
+    const frame = photoFrame(name, 2);
+    controls.target.set(0.062, 0.52, 0);
+    distance = 6;
+    camera.fov = T.MathUtils.radToDeg(2 * Math.atan(443.5 / (2399 * frame.y)));
+    camera.setViewOffset(camera.aspect, 1, 0, frame.lift / 2, camera.aspect, 1);
+  } else {
+    controls.target.set(cabin ? -0.066 : 0, cabin ? 0.82 : 0.62, 0);
+    const width = cabin ? 2.42 : name === 'front' || name === 'rear' ? 3.76 : 5.15;
+    const height = cabin ? 2.42 : name === 'top' ? 6.16 : 3.92;
+    // Looking down the length of the car needs extra space for the near bumper.
+    camera.fov = 29;
+    camera.updateProjectionMatrix();
+    distance =
+      Math.max(width / camera.aspect, height) / (2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2)));
+  }
   camera.position.copy(controls.target).addScaledVector(direction.normalize(), distance);
   controls.minDistance = 1.6;
   controls.maxDistance = Math.max(16, distance * 2);
@@ -576,15 +682,18 @@ function disposeWrap(map) {
   map.image.width = map.image.height = 1;
 }
 let mapMode;
-function applyMap(map, mode) {
-  mapMode = mode;
-  projection.value =
-    mode === 'alpine' ? (active === 'white' ? 3 : 4) : mode === 'side' ? 1 : mode === 'top' ? 2 : 0;
+function dressPanels(mode) {
   for (const { obj, geo, maps } of panels) {
     obj.material = active === 'stripe' ? stripedPaint : paint;
     geo.setAttribute('uv', maps[mode]);
   }
   car.userData.setRaceTrim(active === 'stripe');
+}
+function applyMap(map, mode) {
+  mapMode = mode;
+  projection.value =
+    mode === 'alpine' ? (active === 'white' ? 3 : 4) : mode === 'side' ? 1 : mode === 'top' ? 2 : 0;
+  if (car) dressPanels(mode);
   paint.map = map;
   paint.needsUpdate = true;
   draw();
@@ -617,13 +726,15 @@ function linkForDesign(name) {
     view: photoMode ? photoAngle : currentView !== 'perspective' && currentView,
     night: nightMode && '1',
     cutout: photoMode && cutout && '1',
+    tilt: photoMode && zoomPhoto.tiltQuery(),
     roof: !photoMode && roofOpen && currentView !== 'cabin' && 'open',
     finish: selectedFinish !== 'gloss' && selectedFinish,
     colour: name !== 'upload' && tint !== defaultPaint(name) && tint.slice(1),
   };
   for (const [key, value] of Object.entries(settings)) {
+    // Keep shared URLs stable regardless of which control was used first.
+    url.searchParams.delete(key);
     if (value) url.searchParams.set(key, value);
-    else url.searchParams.delete(key);
   }
   return url;
 }
@@ -768,7 +879,9 @@ paint.onBeforeCompile = (shader) => {
       #include <opaque_fragment>
     `,
       );
+  reflectSky(shader);
 };
+details.onBeforeCompile = (shader) => reflectSky(shader);
 const sliders = [
   ['scale', 'Scale', 10, 400, 100, '%'],
   ['angle', 'Rotation', -180, 180, 0, '°'],
@@ -947,6 +1060,7 @@ window.addEventListener('load', () => {
   const photo = query.get('mode') === 'photo';
   const angle = query.get('view');
   photoMode = photo;
+  if (!photo) ensureModel();
   if (photo && photoAngles.includes(angle)) photoAngle = angle;
   if (photo && query.get('cutout') === '1') setCutout(true, false);
   if (query.get('night') === '1') setNight(true, false);
@@ -970,9 +1084,9 @@ window.addEventListener('load', () => {
       if (photoAngles.includes(angle)) photoAngle = angle;
     }
   }
-  syncLink(active, query.has('design'));
   previewReady = true;
   $('notice').hidden = true;
-  if (photo) preview(true, photoAngle, false);
+  if (photo) preview(true, photoAngle, false, query.get('tilt'));
   else draw();
+  syncLink(active, query.has('design'));
 });
