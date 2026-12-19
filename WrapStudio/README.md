@@ -30,7 +30,9 @@ Open [index.html](index.html) in a browser with WebGL 2 enabled. The page bundle
 
 ## Model and artwork
 
-The body is a procedural approximation based on photographs and [Porsche's 2009 UK Boxster brochure](https://porschecarshistory.com/wp-content/old/brochures5/26/2009%20987%20Boxster%20UK.pdf). The 19-inch wheel fitment was estimated from the photos. Use the preview to compare designs. For cutting vinyl, use measured templates from an installer.
+Three.js builds the body from cross sections and dimensions based on the owner's Boxster and [Porsche's 2009 UK Boxster brochure](https://porschecarshistory.com/wp-content/old/brochures5/26/2009%20987%20Boxster%20UK.pdf). The 19-inch wheel fitment was estimated from the photos. Use the preview to compare designs. For cutting vinyl, use measured templates from an installer.
+
+To refine the body, we used SAM 2.1 to isolate the car in frames from a walk-around video. NVIDIA nvdiffrast helped fit the model to those silhouettes, and Blender checked the clearance between the tyres and body panels. The browser builds the revised geometry directly from JavaScript. The video and fitting tools stay on the development machine.
 
 The model measures 4,342 mm long, 1,801 mm wide across the body and 1,292 mm high with the roof raised. The wheelbase is 2,415 mm. The five groups of three spokes follow the Turbo I wheel design, with 235/35 ZR 19 front and 265/35 ZR 19 rear tyres from [Porsche’s Tequipment wheel table](https://files.porsche.com/filestore/download/italy/none/987-bo-catalogue-tequipment/default/169c65a5-19ee-4ef9-b3de-610a37f919f9/Download-Tequipment-Boxster-%28PDF%3B-2%2C8-MB%29.pdf#page=16).
 

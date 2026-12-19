@@ -132,7 +132,13 @@ function reflectSky(shader, glass = false) {
       if(daylightReflection>0.0) {
         vec3 r = inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
         vec2 uvSky = vec2(atan(r.z,r.x)*0.15915494,asin(clamp(r.y,-1.,1.))*0.31830989)+0.5;
-        vec3 encoded = texture2D(skyReflection,uvSky,-.8).rgb;
+        // Use the shortest distance across the panorama seam when selecting mip levels.
+        vec2 skyDx = dFdx(uvSky);
+        vec2 skyDy = dFdy(uvSky);
+        skyDx.x -= round(skyDx.x);
+        skyDy.x -= round(skyDy.x);
+        float skyBias = exp2(-.8);
+        vec3 encoded = textureGrad(skyReflection, uvSky, skyDx * skyBias, skyDy * skyBias).rgb;
         vec3 source = encoded*encoded*encoded*5.835;
         float sky = smoothstep(-.024,.055,r.y);
         float intensity = max(.0, source.g-.37);
@@ -345,7 +351,7 @@ const orbitHint = canvas.getAttribute('aria-label');
 const views = {
   perspective: [-1, 0.58, 1.58],
   front: [-1, 0.15, 0],
-  side: [0.201, 0.276, 1],
+  side: [0.257, 0.235, 1],
   rear: [1, 0.15, 0],
   top: [0, 1, 0.0001],
   cabin: [0.58, 1.22, 1],
@@ -509,12 +515,12 @@ function showView(name, keepDirection = false) {
     // Pinhole fit to the 1774 × 887 cutout using the wheel centres, sills,
     // window edges and silhouette. Preserve the orbit pivot on the vehicle.
     const frame = photoFrame(name, 2);
-    controls.target.set(0.062, 0.52, 0);
-    distance = 6;
+    controls.target.set(0.132, 0.558, 0);
+    distance = 5.89;
     camera.fov = T.MathUtils.radToDeg(2 * Math.atan(443.5 / (2399 * frame.y)));
     camera.setViewOffset(camera.aspect, 1, 0, frame.lift / 2, camera.aspect, 1);
   } else {
-    controls.target.set(cabin ? -0.066 : 0, cabin ? 0.82 : 0.62, 0);
+    controls.target.set(cabin ? 0.07 : 0, cabin ? 0.82 : 0.62, 0);
     const width = cabin ? 2.42 : name === 'front' || name === 'rear' ? 3.76 : 5.15;
     const height = cabin ? 2.42 : name === 'top' ? 6.16 : 3.92;
     // Looking down the length of the car needs extra space for the near bumper.
