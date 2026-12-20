@@ -1199,7 +1199,15 @@ function createBoxster(paint) {
   const frit = (u, v) => wind(u, v).add(V(0.002, -0.003, 0));
   patch(96, 4, (u, v) => frit(u, 0.041 * v), black);
   patch(96, 6, (u, v) => frit(u, 1 - 0.052 * v), black);
-  curve((t) => wind(t, 0), 0.014, black);
+  // Turn the ends of the lower windscreen seal into the pillars.
+  line(
+    samples(128, (t) => {
+      const end = 1 - smooth(Math.min(t, 1 - t), 0, 0.042);
+      return wind(t, 0).add(V(0.013 * end, 0.006 * end, 0));
+    }),
+    0.014,
+    black,
+  );
   // Use the same flattened cross-section for the painted header, its
   // radiused corners and the windscreen pillars. Work in screen coordinates
   // so all three surfaces meet exactly, including with the hood lowered.
@@ -1355,6 +1363,7 @@ function createBoxster(paint) {
       pillar.material = enabled ? stripePillars : pillar.userData.baseMaterial;
     }
   };
+  const mirrorBase = material(0x141517, 0.22, 0.33);
   for (const edge of [0, 1]) {
     const s = edge * 2 - 1;
     const sideRail = (t) => roof(edge, t * railEnd);
@@ -1397,7 +1406,9 @@ function createBoxster(paint) {
         black,
       ),
     );
-    const aPillar = patch(72, 32, (u, v) => frame(edge, u * (1 - bendV), v, 0, s), paint);
+    // Continue each pillar below the scuttle so the lower end is buried
+    // in the wing even at a shallow viewing angle.
+    const aPillar = patch(72, 32, (u, v) => frame(edge, mix(-0.04, 1 - bendV, u), v, 0, s), paint);
     const corner = patch(
       28,
       32,
@@ -1432,12 +1443,19 @@ function createBoxster(paint) {
       p.z = s * (base + h * rake + h * h * (0.294 + 0.534 * x - 0.854 * h));
       return p;
     }
-    softTop.add(
-      patch(92, 42, windowPane, tintedGlass, undefined, (i, j) => {
-        const v = (j - 0.5) / 42;
-        return v > 0.694 && (i - 0.5) / 92 < (0.137 * (v - 0.694)) / 0.306;
-      }),
-    );
+    // Split the glass and mirror mount along one continuous edge. The
+    // boundary moves slightly forward as it drops to the belt moulding.
+    const glassRows = 42;
+    // Place the tip at a row boundary to keep the join exact.
+    const mountRows = 26;
+    const join = (glassRows - mountRows) / glassRows;
+    const divider = (t) => t * (0.356 - 0.102 * t);
+    const lowerRow = (t) => mix(join, 1, t);
+    function doorGlass(u, v) {
+      const left = v <= join ? 0 : divider((v - join) / (1 - join));
+      return windowPane(mix(left, 1, u), v);
+    }
+    softTop.add(patch(92, glassRows, doorGlass, tintedGlass));
     softTop.add(
       line(
         samples(128, (t) => edgeAt(t, 0.016, 0.0101)),
@@ -1452,8 +1470,19 @@ function createBoxster(paint) {
         cloth,
       ),
     );
-    curve((t) => windowPane(t, 1), 0.013, black);
-    curve((t) => windowPane(t, 1).add(V(0, -0.004, s * 0.012)), 0.003, trim);
+    // The belt seal has a flatter top and a thin rolled outer lip.
+    const belt = (u, v) => {
+      const a = 2 * pi * v;
+      return windowPane(u, 1).add(
+        V(
+          0,
+          0.001 + 0.011 * roundedSection(sin(a)) - 0.01 * (1 - smooth(u, 0, 0.035)),
+          s * (0.003 + 0.016 * roundedSection(cos(a))),
+        ),
+      );
+    };
+    patch(112, 24, belt, rubber);
+    curve((t) => belt(t, 0.08), 0.0018, black);
     const quarter = (u, v) => {
       const t = mix(railEnd, 1, u);
       const anchor = roof(edge, t);
@@ -1496,31 +1525,43 @@ function createBoxster(paint) {
     }
     softTop.add(sail);
     curve((t) => quarter(t, 1), 0.008, black);
-    // Fixed triangular quarter window and the mirror plinth.
-    const post = (t) => wind(edge, 0.306).lerp(windowPane(0.137, 1), t);
-    curve(post, 0.007, black);
-    patch(28, 14, (u, v) => wind(edge, 0.306 * u).lerp(windowPane(u * 0.137, 1), v), tintedGlass);
+    // The fixed black plinth follows the rake of the pillar on one
+    // edge and carries the two mirror stays on its convex face.
+    function plinth(u, t) {
+      const p = windowPane(u * divider(t), lowerRow(t));
+      p.z += s * t * (0.003 + 0.011 * sin(pi * u));
+      return p;
+    }
+    const post = (t) => plinth(1, t);
     patch(
-      28,
-      14,
-      (u, v) =>
-        wind(edge, 0.16 * u)
-          .lerp(windowPane(u * 0.143, 1), v)
-          .add(V(0, 0, 0.006 * s)),
-      black,
+      40,
+      mountRows,
+      (u, t) => {
+        const angle = 2 * pi * u;
+        return post(t).add(
+          V(
+            (0.005 + t * 0.004) * roundedSection(cos(angle)),
+            0,
+            s * (0.007 + t * 0.005) * roundedSection(sin(angle)),
+          ),
+        );
+      },
+      rubber,
     );
+    patch(40, mountRows, (u, v) => windowPane(u * divider(v), lowerRow(v)), black);
+    patch(40, mountRows, plinth, mirrorBase);
     // The mirror folds at the triangular foot. A thin upper fin bridges
     // the gap above the lower stay and fades into the crown of the cap.
     const stay = (t, v) => {
       const a = 2 * pi * t;
       return V(
-        mix(-0.551, -0.486, v) + (0.075 - 0.034 * v) * cos(a) - 0.012 * sin(pi * v),
-        0.879 + 0.024 * v - 0.009 * sin(pi * v) + (0.024 - 0.015 * v) * sin(a) - 0.008 * cos(a),
-        s * (0.716 + 0.142 * v + 0.009 * sin(a) - 0.013 * cos(a)),
+        mix(-0.548, -0.455, v) + (0.077 - 0.042 * v) * cos(a) - 0.014 * sin(pi * v),
+        0.898 + 0.007 * v - 0.018 * sin(pi * v) + (0.02 - 0.011 * v) * sin(a) - 0.006 * cos(a),
+        s * (0.696 + 0.171 * v + 0.009 * sin(a) - 0.013 * cos(a)),
       );
     };
     patch(64, 24, stay, paint);
-    patch(60, 6, (u, v) => stay(u, v * 0.176).add(V(0, 0.003, s * 0.001)), rubber);
+    patch(60, 6, (u, v) => stay(u, v * 0.22).add(V(0, 0.003, s * 0.001)), rubber);
     const mirrorRadius = 0.125;
     function mirror(t, r, depth) {
       const a = t * 2 * pi;
@@ -1546,12 +1587,18 @@ function createBoxster(paint) {
       (u, v) => {
         const a = 2 * pi * v;
         const foot = V(
-          -0.556 + 0.063 * cos(a),
-          0.903 + 0.014 * sin(a) - 0.017 * cos(a),
-          s * (0.702 - 0.009 * cos(a)),
+          -0.534 + 0.074 * cos(a),
+          0.915 + 0.017 * sin(a) - 0.012 * cos(a),
+          s * (0.696 - 0.004 * cos(a)),
         );
-        const end = V(-0.462 + 0.06 * cos(a), 0.959 + 0.004 * sin(a) - 0.012 * cos(a), s * 0.878);
-        return foot.lerp(end, u).add(V(-0.017 * sin(pi * u), -0.001 * sin(pi * u), 0));
+        const end = V(
+          -0.442 + 0.046 * cos(a),
+          0.967 + 0.007 * sin(a) - 0.005 * cos(a),
+          s * (0.885 - 0.014 * cos(a)),
+        );
+        return foot
+          .lerp(end, u)
+          .add(V(-0.024 * sin(pi * u), -0.008 * sin(pi * u) - 0.004 * sin(a) * sin(pi * u), 0));
       },
       paint,
     );
