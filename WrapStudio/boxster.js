@@ -276,8 +276,12 @@ function createBoxster(paint) {
   } = boxsterSurface;
   // Keep the two rigid axles 2.415 m apart. The original surface coordinates are
   // also the photo templates, so fit the vertices only when building 3D.
-  const wheelOffset = 0.115;
-  const fittedAxles = axles.map((x) => x + wheelOffset);
+  const panelOffset = 0.115;
+  const archCentres = axles.map((x) => x + panelOffset);
+  // Estimated from the side profile. Moving both axles together reduces
+  // the front overhang from 1,041 to 997 mm without scaling the body.
+  const axleAdvance = 0.044;
+  const fittedAxles = archCentres.map((x) => x - axleAdvance);
   car.userData.axles = fittedAxles.map((x) => ({ x, ...axleInfo(x) }));
 
   // Base section corrections in metres. Each row gives the longitudinal
@@ -305,7 +309,7 @@ function createBoxster(paint) {
   let buildingCabin = false;
 
   // Symmetric corrections from the full-car silhouettes. Warp the assembled
-  // panels and their trim together, leaving UVs, wheel centres and tyres alone.
+  // panels and their trim together, preserving the original wrap coordinates.
   function fitted(p) {
     if (buildingCabin) return p;
     if (!buildingTailLights) panelPoint(p);
@@ -334,7 +338,8 @@ function createBoxster(paint) {
     const rearWing = smooth(x, 0.35, 1);
     const door = 1 - frontWing - rearWing;
     const middle = 1 - nose - tail;
-    const arch = 1 - smooth(Math.abs(x - fittedAxles[x < 0 ? 0 : 1]), 0.28, 0.56);
+    const station = archCentres[x < 0 ? 0 : 1];
+    const arch = 1 - smooth(Math.abs(x - station), 0.28, 0.56);
     p.y -= middle * waist * (frontWing * mix(0.003, 0.015, wing) + rearWing * mix(-0.003, 0.014, wing));
     p.y -= arch * wing * smooth(y, 0.37, 0.63) * (1 - smooth(y, 0.68, 0.93)) * (x < 0 ? 0.011 : 0.008);
     width -= (0.009 * arch + 0.006 * door) * (1 - smooth(y, 0.75, 0.96));
@@ -360,7 +365,7 @@ function createBoxster(paint) {
       const base = 1 - smooth(p.y, 0.175, 0.37);
       const sill = smooth(x, -1.1, -0.94) * (1 - smooth(x, 0.85, 1.04));
       const lift = mix(0.014, -0.004, smooth(x, -0.66, -0.31)) + 0.009 * smooth(x, 0.23, 0.69);
-      p.y += base * (sill * lift - 0.006 * smooth(-x, 1.7, 1.98));
+      p.y += base * (sill * lift - 0.019 * smooth(-x, 1.7, 1.98));
       p.z -= Math.sign(p.z) * base * sill * smooth(z, 0.45, 0.78) * 0.005;
       if (x > 1.4) {
         const rearEdge = smooth(x, 1.4, 1.56) * smooth(z, 0.35, 0.73);
@@ -383,6 +388,47 @@ function createBoxster(paint) {
       p.y -= 0.008 * mirror + roof * (0.009 * rail + 0.005 * aft) * (1 - smooth(y, 1.23, 1.29));
       p.z -= Math.sign(p.z) * 0.011 * roof * rail * (1 - smooth(z, 0.72, 0.84));
     }
+
+    // Move the openings and liners with the wheels. Blend the displacement
+    // into the surrounding panels, leaving the centre of the car untouched.
+    const archZone = 1 - smooth(Math.abs(p.x - station), 0.39, 0.67);
+    const side = smooth(z, 0.31, 0.59) * (1 - smooth(y, 0.78, 0.88));
+    p.x -= axleAdvance * side * archZone;
+
+    // The bonnet rolls down between the two lamps. Sweep its leading
+    // edge back but keep the centre grille and plate at full length.
+    if (p.x < -1.43) {
+      const forward = -p.x;
+      const lead = smooth(forward, 1.43, 1.95);
+      const outer = smooth(z, 0.16, 0.55);
+      const crown = smooth(p.y, 0.441, 0.639);
+      const lip = 1 - smooth(p.y, 0.215, 0.296);
+      const tip = smooth(forward, 1.91, 2.17);
+      // Round the front corner across the join between the end and side panels.
+      // Work in physical coordinates because the two panels have different UV scales.
+      if (p.y < 0.63 && z > 0.62 && forward > 1.568 && forward < 1.94) {
+        const edge = smooth(z, 0.62, 0.75);
+        const blend = smooth(forward, 1.592, 1.662) * (1 - smooth(forward, 1.711, 1.808));
+        const t = forward - 1.61;
+        const halfWidth = 0.858 - 0.186 * t - 1.7 * t * t;
+        const tuck =
+          0.045 * (1 - smooth(p.y, 0.143, 0.34)) +
+          (0.006 + 0.033 * smooth(t, 0.015, 0.15)) * smooth(p.y, 0.38, 0.608);
+        const sideWidth = mix(Math.abs(p.z), halfWidth - tuck, edge * blend * (1 - smooth(p.y, 0.527, 0.63)));
+        // Run the rolled edge below the radiator out to the arch.
+        const roll = smooth(forward, 1.568, 1.713) * (1 - smooth(forward, 1.802, 1.94));
+        const height = p.y - 0.229 + 0.013 * smooth(forward, 1.61, 1.85);
+        const ridge = 0.02 * Math.exp(-((height / 0.029) ** 2));
+        const recess = 0.007 * Math.exp(-(((height - 0.042) / 0.042) ** 2));
+        p.z = Math.sign(p.z) * (sideWidth + edge * roll * (ridge - recess));
+      }
+      // Keep the wing crown high over the short, swept rear edge of the headlamp.
+      const brow = smooth(forward, 1.43, 1.62) * (1 - smooth(forward, 1.62, 1.87));
+      p.y += 0.012 * brow * smooth(z, 0.42, 0.64) * smooth(p.y, 0.59, 0.73);
+      const inset = 0.071 - 0.022 * outer - 0.049 * tip;
+      p.x += mix(0.01 * lead * lip, lead * inset, crown);
+      p.y -= lead * (0.011 + 0.008 * tip + 0.012 * outer) * smooth(p.y, 0.46, 0.633);
+    }
     return p;
   }
 
@@ -397,7 +443,7 @@ function createBoxster(paint) {
       (0.042 + 0.046 * smooth(y, 0.16, 0.36)) * smooth(-x, 1.57, 1.93) + 0.108 * smooth(x, 1.53, 1.89);
     const blend = smooth(y, 0.44, 0.83);
     p.y += mix(lower, upper, blend) * (1 - smooth(y, 0.86, 1.22));
-    p.x += wheelOffset * (1 - nose - tail) + 0.021 * smooth(x, -1.28, -0.61) * (1 - smooth(x, 1.02, 1.47));
+    p.x += panelOffset * (1 - nose - tail) + 0.021 * smooth(x, -1.28, -0.61) * (1 - smooth(x, 1.02, 1.47));
     // Blend the lip into the bonnet and pull the intake corners forward.
     if (x < -1.53) {
       p.y -= 0.021 * nose * smooth(y, 0.392, 0.519) * (1 - smooth(y, 0.519, 0.69));
@@ -436,12 +482,12 @@ function createBoxster(paint) {
     trim = material(0x232730, 0.28, 0.31);
   const chrome = material(0xb9c0c8, 0.84, 0.19),
     alloy = material(0xb1b7c0, 0.65, 0.26);
-  const glass = material(0x233544, 0.59, 0.079),
+  const glass = material(0x667e8e, 0.4, 0.1),
     lens = material(0x455869, 0.52, 0.14);
   const red = material(0xf00a15, 0.16, 0.24),
     white = material(0xe1ebf0, 0.35, 0.18);
   red.emissive.setHex(0x790306);
-  const reflector = material(0xe5e9ef, 0.76, 0.21);
+  const reflector = material(0xe5e9ef, 0.69, 0.177);
   const light = new T.MeshBasicMaterial({ color: 0xf5faff, side: T.DoubleSide });
   function mesh(geometry, mat, parent = car) {
     const obj = new T.Mesh(geometry, mat);
@@ -526,26 +572,26 @@ function createBoxster(paint) {
   const cowl = 190 * subdivisions,
     bulkhead = 352 * subdivisions,
     edge = 32 * subdivisions;
-  // Share one outline between the cut-outs in the wings and the lamp seals.
+  // Share the fitted lamp outline between the wing cut-out, cover and seal.
   const headlight = new T.CatmullRomCurve3(
     [
-      V(-2.067, 0.698, 0),
-      V(-2.023, 0.599, 0),
-      V(-1.923, 0.566, 0),
-      V(-1.768, 0.64, 0),
-      V(-1.635, 0.727, 0),
-      V(-1.627, 0.854, 0),
-      V(-1.729, 0.919, 0),
-      V(-1.885, 0.925, 0),
-      V(-2.006, 0.891, 0),
-      V(-2.069, 0.803, 0),
+      V(-2.075, 0.7, 0),
+      V(-2.035, 0.599, 0),
+      V(-1.946, 0.556, 0),
+      V(-1.759, 0.632, 0),
+      V(-1.639, 0.734, 0),
+      V(-1.628, 0.859, 0),
+      V(-1.725, 0.909, 0),
+      V(-1.884, 0.917, 0),
+      V(-2.018, 0.898, 0),
+      V(-2.078, 0.815, 0),
     ],
     true,
   );
-  const lampCentre = V(-1.84, 0.755, 0);
+  const lampCentre = V(-1.835, 0.754, 0);
   const opening = headlight.getPoints(96).map((p) => p.lerp(lampCentre, 0.063));
   function insideLamp(x, q) {
-    if (x < -2.1 || x > -1.57 || q < 0.54 || q > 0.96) return false;
+    if (x < -2.1 || x > -1.55 || q < 0.53 || q > 0.96) return false;
     let inside = false;
     for (let i = 1; i < opening.length; i++) {
       const a = opening[i - 1],
@@ -657,45 +703,46 @@ function createBoxster(paint) {
     [
       [0.432, 0.266],
       [0.46, 0.319],
-      [0.53, 0.377],
-      [0.682, 0.408],
-      [0.811, 0.424],
+      [0.53, 0.369],
+      [0.682, 0.403],
+      [0.811, 0.421],
       [0.85, 0.411],
       [0.875, 0.374],
-      [0.866, 0.299],
-      [0.823, 0.246],
-      [0.776, 0.224],
-      [0.66, 0.211],
-      [0.5, 0.211],
-      [0.445, 0.23],
+      [0.868, 0.31],
+      [0.832, 0.269],
+      [0.774, 0.245],
+      [0.66, 0.231],
+      [0.503, 0.23],
+      [0.45, 0.242],
     ],
     0.646,
-    0.312,
+    0.316,
   );
   const centreIntake = duct(
     [
-      [-0.356, 0.234],
-      [-0.32, 0.265],
-      [-0.234, 0.277],
-      [0, 0.275],
-      [0.234, 0.277],
-      [0.32, 0.265],
-      [0.356, 0.234],
-      [0.328, 0.224],
-      [0, 0.222],
-      [-0.328, 0.224],
+      [-0.381, 0.234],
+      [-0.35, 0.259],
+      [-0.234, 0.265],
+      [0, 0.263],
+      [0.234, 0.265],
+      [0.35, 0.259],
+      [0.381, 0.234],
+      [0.349, 0.226],
+      [0, 0.226],
+      [-0.349, 0.226],
     ],
     0,
-    0.246,
+    0.245,
   );
+  // Extra samples for the tight return around the lip and registration recess.
+  const resolution = 2;
   function frontHole(i, j) {
-    const q = Math.abs(((i - 0.5) * 4) / ny - 1);
-    const y = mix(surface(front, q).y, sill(front), ((j - 0.5) * 4) / ny);
+    const steps = (ny * resolution) / 4;
+    const q = Math.abs((i - 0.5) / steps - 1);
+    const y = mix(surface(front, q).y, sill(front), (j - 0.5) / steps);
     return radiator.inside(q, y) || centreIntake.inside(q, y);
   }
   for (const x of [front, rear]) {
-    // Add samples at the tight return around the rear registration recess.
-    const resolution = x === rear ? 2 : 1;
     const across = (ny / 2) * resolution;
     const stride = across + 1;
     const bumper = patch(
@@ -710,7 +757,7 @@ function createBoxster(paint) {
     // shares a tangent, with a short transition into each adjacent panel.
     const skin = body.geometry.attributes.normal,
       cap = bumper.geometry.attributes.normal;
-    const blendDepth = 6 * resolution;
+    const blendDepth = (x === front ? 3 : 6) * resolution;
     const blend = (row, k, capStep) => {
       const index = row * (nx + 1) + (x === rear ? nx : 0);
       const a = V().fromBufferAttribute(skin, index),
@@ -770,6 +817,7 @@ function createBoxster(paint) {
         const p = end(x, 2 * u - 1, 1);
         p.x = mix(p.x, limit, v);
         p.y = mix(p.y, 0.156, v) - 0.009 * sin(pi * v);
+        if (x === front) p.y += 0.026 * smooth(Math.abs(p.z), 0.66, 0.82) * sin(pi * v);
         p.z *= 1 - 0.058 * v;
         return p;
       },
@@ -796,6 +844,9 @@ function createBoxster(paint) {
     specularIntensity: 0.12,
     side: T.DoubleSide,
   });
+  const intakeBlade = louvre.clone();
+  intakeBlade.roughness = 0.17;
+  intakeBlade.specularIntensity = 0.35;
   const ventAlloy = alloy.clone();
   ventAlloy.vertexColors = true;
   const shadowBlack = new T.MeshBasicMaterial({ color: 0x030406, side: T.DoubleSide });
@@ -831,8 +882,8 @@ function createBoxster(paint) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getZ(i) / 0.026, position.getY(i) / 0.009);
   }
   reveal(centreIntake, 1, 0.068);
-  for (const y of [0.235, 0.246, 0.257]) {
-    curve((t) => endPoint(front, 0.341 * (2 * t - 1), y, -0.018), 0.0022, louvre);
+  for (const y of [0.235, 0.245, 0.255]) {
+    curve((t) => endPoint(front, 0.367 * (2 * t - 1), y, -0.018), 0.0022, louvre);
   }
   // The side indicators have a clear ribbed cover over a silver reflector.
   // Keep the amber source behind the flutes. Both wings share one lens map.
@@ -847,10 +898,11 @@ function createBoxster(paint) {
     );
     c.fillStyle = silver;
     c.fillRect(0, 0, 768, 192);
-    const lamp = c.createRadialGradient(591, 105, 3, 591, 105, 115);
+    const lamp = c.createRadialGradient(601, 97, 5, 601, 97, 119);
     lamp.addColorStop(0, '#fff4be');
     lamp.addColorStop(0.21, '#ffb85a');
-    lamp.addColorStop(0.48, '#d58b389c');
+    lamp.addColorStop(0.42, '#d98329ff');
+    lamp.addColorStop(0.7, '#28323bfa');
     lamp.addColorStop(1, '#a3621500');
     c.fillStyle = lamp;
     c.fillRect(0, 0, 768, 192);
@@ -862,6 +914,17 @@ function createBoxster(paint) {
       rib.addColorStop(1, '#1d253948');
       c.fillStyle = rib;
       c.fillRect(x, 0, 12, 192);
+    }
+    // The moulded horizontal ribs run parallel to the two long edges.
+    for (let y = 0; y < tile.height; y += 24) {
+      const band = c.createLinearGradient(0, y, 0, y + 24);
+      band.addColorStop(0, '#1d263199');
+      band.addColorStop(0.19, '#fdfdfdb6');
+      band.addColorStop(0.34, '#edf1f440');
+      band.addColorStop(0.68, '#bdccdf14');
+      band.addColorStop(1, '#26303c94');
+      c.fillStyle = band;
+      c.fillRect(0, y, tile.width, 24);
     }
     const map = new T.CanvasTexture(tile);
     map.colorSpace = T.SRGBColorSpace;
@@ -879,6 +942,7 @@ function createBoxster(paint) {
     });
   }
   const indicator = indicatorLens();
+  const bonnetJoint = [-1.965, 0.491];
   for (const s of [-1, 1]) {
     for (const axle of axles) {
       // Wheel wells and rolled arch lips
@@ -910,7 +974,13 @@ function createBoxster(paint) {
           V(
             p.x + d * (0.031 * u - 0.016 * v * v - lip(v) * (1 - u)),
             mix(p.y + 0.096, 0.147 + 0.008 * (2 * u - 1) ** 2, v),
-            p.z + s * (0.005 - 0.015 * u - 0.013 * v + 0.011 * sin(pi * v)),
+            p.z +
+              s *
+                (0.005 -
+                  0.015 * u -
+                  0.013 * v +
+                  0.011 * sin(pi * v) -
+                  (deflector ? 0.021 * (1 - v ** 4) : 0)),
           );
         patch(24, 12, spat, rubber);
         // Share the outer edge of the liner with the rubber spat.
@@ -963,6 +1033,7 @@ function createBoxster(paint) {
       [-1.1, 0.656],
       [-1.62, 0.537],
       [-1.91, 0.505],
+      bonnetJoint,
       [-1.997, 0.471],
       [-2.021, 0.395],
       [-2.03, 0],
@@ -1104,36 +1175,35 @@ function createBoxster(paint) {
       }
       blade.geometry.setAttribute('color', shade);
     }
-    // The front wing repeater sits in the seam running out from the headlamp.
-    const repeater = [
-      [-1.752, 0.568],
-      [-1.741, 0.59],
-      [-1.698, 0.593],
-      [-1.547, 0.599],
-      [-1.524, 0.598],
-      [-1.534, 0.566],
-      [-1.545, 0.56],
-      [-1.726, 0.553],
-      [-1.751, 0.555],
+    // The repeater rises towards the wheel. Its trailing edge follows the arch.
+    function repeater(u, v, depth = 0) {
+      const corner = 0.006 * (1 - Math.sqrt(1 - smooth(Math.abs(2 * v - 1), 0.675, 1) ** 2));
+      // Sample further along the panel where the nose curls inwards.
+      const t = u + 0.225 * sin(pi * u);
+      const x = mix(-1.798 - 0.025 * v + corner, -1.559 + 0.028 * v - corner, t);
+      const top = 0.611 + 0.016 * t - 0.0025 * sin(pi * t) + 0.001 * smooth(t, 0.6, 0.76);
+      const y = top - (0.041 + 0.001 * t) * (1 - v);
+      return sidePoint(x, y, s, 0.002 + depth);
+    }
+    patch(112, 48, (u, v) => repeater(u, v, 0.004 * sin(pi * v) * sin(pi * u)), indicator);
+    // Trace the four sides once, with one shared point at each corner.
+    const border = [
+      ...samples(44, (u) => repeater(u, 0)).slice(0, -1),
+      ...samples(12, (v) => repeater(1, v)).slice(0, -1),
+      ...samples(44, (u) => repeater(1 - u, 1)).slice(0, -1),
+      ...samples(12, (v) => repeater(0, 1 - v)).slice(0, -1),
     ];
-    inset(
-      repeater,
-      (x, y, r) => sidePoint(x, y, s, 0.0016 + 0.005 * (1 - r ** 3)),
-      indicator,
-      rubber,
-      0.0019,
-      'x',
-    );
+    line(border, 0.00165, rubber, true);
     const joint = headlight.getPoint(0.75);
     line(
       [
         surface(joint.x, joint.y * s, 0.003),
-        surface(-1.919, 0.96 * s, 0.003),
-        sidePoint(-1.916, 0.592, s, 0.003),
-        sidePoint(-1.74, 0.591, s, 0.002),
-        sidePoint(-1.524, 0.599, s, 0.002),
+        surface(-1.931, 0.957 * s, 0.002),
+        sidePoint(-1.909, 0.619, s, 0.002),
+        sidePoint(-1.865, 0.612, s, 0.002),
+        repeater(0, 1),
       ],
-      0.0018,
+      0.0017,
       black,
     );
     if (s < 0) {
@@ -1872,7 +1942,7 @@ function createBoxster(paint) {
     finish.map.anisotropy = finish.emissiveMap.anisotropy = 4;
     return finish;
   }
-  // Fine prisms in the clear reverse lamps and front running lights.
+  // Fine prisms in the clear reverse lamps.
 
   function reflectorSheet() {
     const tile = document.createElement('canvas');
@@ -1917,12 +1987,13 @@ function createBoxster(paint) {
     mat.map.colorSpace = T.SRGBColorSpace;
     return mat;
   }
+  const flutedSilver = material(0xf4f5f7, 0.75, 0.15);
+  flutedSilver.emissive.setHex(0x505055);
   const runningBulb = material(0xe4ecf5, 0.14, 0.17);
-  const ruby = rearLens(),
-    prism = reflectorSheet();
+  const ruby = rearLens();
   // The position lights, dipped beams and rear clusters illuminate at night.
   // Reverse lights and the high brake strip stay off on a parked car.
-  const reverseLens = prism.clone(),
+  const reverseLens = reflectorSheet(),
     brakeLens = ruby.clone();
   const rearPlate = material(0xffffff, 0, 0.36);
   car.userData.lamps = [];
@@ -1932,7 +2003,7 @@ function createBoxster(paint) {
     ruby.emissive.setHex(on ? 0xff2110 : 0x650106);
     ruby.emissiveIntensity = on ? 2.2 : 1;
 
-    prism.emissive.setHex(on ? 0x64768b : 0x55575b);
+    flutedSilver.emissive.setHex(on ? 0x64768b : 0x505055);
     runningBulb.emissive.setHex(on ? 0xcbe4ff : 0x363b41);
     runningBulb.emissiveIntensity = on ? 3 : 1;
     brakeLens.emissiveIntensity = reverseLens.emissiveIntensity = on ? 0.16 : 1;
@@ -1960,17 +2031,12 @@ function createBoxster(paint) {
       const p = headlight.getPoint(t).lerp(lampCentre, 1 - r);
       return surface(p.x, s * p.y).add(V(-0.42 * h, h, 0));
     }
-    patch(
-      160,
-      36,
-      (u, v) => lensPoint(u, v, 0.004 - 0.119 * (1 - T.MathUtils.smoothstep(v, 0.68, 0.969))),
-      alloy,
-    );
-    patch(160, 44, (u, v) => lensPoint(u, v, 0.009 + 0.022 * (1 - v * v)), cover);
+    patch(160, 36, (u, v) => lensPoint(u, v, 0.005 - 0.092 * (1 - smooth(v, 0.666, 0.944))), alloy);
+    patch(160, 44, (u, v) => lensPoint(u, v, 0.009 + 0.025 * (1 - v * v)), cover);
     for (const [size, h, r, mat] of [
-      [1, 0.004, 0.006, black],
-      [0.955, 0.009, 0.004, chrome],
-      [0.904, 0.006, 0.003, reflector],
+      [1, 0.004, 0.004, black],
+      [0.946, 0.006, 0.0026, chrome],
+      [0.906, 0.003, 0.0018, reflector],
     ]) {
       line(
         samples(143, (t) => lensPoint((t * 143) / 144, size, h)),
@@ -1979,75 +2045,90 @@ function createBoxster(paint) {
         true,
       );
     }
-    // Recess the optical axis so the upper projector rim clears the cover.
-    // Taper the reflector bowls from the slanted wing to circular, forward-facing lenses.
+    // Keep the bowls aligned with the wing and the optical axis facing forward.
+    // The lower opening angles in towards the bonnet as the panel curves away.
     function projector(x, z, dx, dz, radius, primary) {
-      const centre = surface(x, s * z).add(V(0.009, primary ? -0.031 : -0.019, 0));
+      const centre = surface(x, s * z).add(V(0.005, primary ? -0.014 : -0.012, 0));
+      const tilt = 0.45;
+      const rise = cos(tilt),
+        run = sin(tilt);
       function rim(t) {
         const a = pi * 2 * t;
         const lower = Math.max(0, -cos(a));
-        const p = surface(x + dx * cos(a), s * (z + dz * sin(a)), 0.003);
-        p.y -= (primary ? 0.061 : 0.015) * lower ** 1.85;
+        const shift = primary ? 0.009 : -0.027;
+        const p = surface(
+          x + dx * cos(a) + shift * sin(a),
+          s * (z + dz * sin(a) - (primary ? 0 : 0.003) * cos(a)),
+          0.003,
+        );
+        p.y -= (primary ? 0.05 : 0.01) * lower ** 1.85;
         return p;
       }
       function optic(t, r, depth) {
         const a = pi * 2 * t,
           h = cos(a) * r * radius;
-        return centre.clone().add(V(0.6 * h - 0.8 * depth, 0.8 * h + 0.6 * depth, s * sin(a) * r * radius));
+        return centre.clone().add(V(run * h - rise * depth, rise * h + run * depth, s * sin(a) * r * radius));
       }
       patch(
         224,
         22,
         (u, v) => {
-          const ridge = 0.00087 * cos(56 * pi * u);
-          const depth = (0.008 + ridge) * sin(pi * v);
+          const ridge = 0.0006 * cos(56 * pi * u);
+          const depth = (0.006 + ridge) * sin(pi * v);
           return rim(u)
             .lerp(optic(u, 1, -0.003), v)
             .add(V(depth, -depth, 0));
         },
         reflector,
       );
-      curve(rim, 0.004, chrome);
-      curve((t) => optic(t, 1, 0), 0.005, chrome);
+      curve(rim, 0.0026, chrome);
+      curve((t) => optic(t, 1, 0), 0.003, chrome);
       curve((t) => optic(t, 0.87, 0.001), 0.003, primary ? trim : reflector);
       patch(
         144,
         32,
         (u, v) => {
-          const flute = primary ? 0 : 0.00068 * sin(48 * pi * u) * v * v;
-          const depth = 0.019 * (1 - v * v) + flute;
+          const flute = primary ? 0 : 0.001 * sin(48 * pi * u) * v * v;
+          const depth = (primary ? 0.019 : -0.009) * (1 - v * v) + flute;
           return optic(u, v, depth);
         },
         primary ? glass : reflector,
       );
-      curve((t) => optic(t, 0.76, 0.008), 0.0017, reflector);
+      curve((t) => optic(t, 0.76, primary ? 0.008 : -0.003), 0.0014, reflector);
       if (primary) {
         car.userData.lamps.push({ type: 'beam', point: fitted(optic(0, 0, 0.061)) });
         curve((t) => optic(t, 0.67, 0.011), 0.0016, chrome);
         curve((t) => optic(0.76 + 0.39 * t, 0.71, 0.011), 0.0011, light);
-      } else oval(optic(0, 0, 0.02), [0.009, 0.009, 0.009], white);
+      } else oval(optic(0, 0, -0.003), [0.009, 0.009, 0.009], white);
     }
-    projector(-1.766, 0.78, 0.119, 0.101, 0.055, true);
-    projector(-1.959, 0.696, 0.071, 0.071, 0.038, false);
-    // Fluted chrome reflector beneath the dipped-beam projector.
+    projector(-1.748, 0.79, 0.098, 0.088, 0.052, true);
+    projector(-1.941, 0.661, 0.084, 0.066, 0.036, false);
+    // Sweep the fluted reflector around the outer return of the housing.
     patch(
-      96,
-      18,
+      192,
+      24,
       (u, v) => {
-        const q = 0.751 + u * 0.105;
-        const x = -2.043 + 0.096 * u ** 2 + v * (0.05 - 0.029 * u);
-        return surface(x, s * q, -0.018 + 0.004 * sin(pi * v) + 0.001 * cos(26 * pi * u));
+        const a = pi * u;
+        const r = 0.883 - (0.038 + 0.424 * v) * sin(a);
+        const ribs = 0.0008 * sin(48 * a) * sin(pi * v);
+        return lensPoint(0.673 + 0.339 * u, r, -0.012 + (0.012 * sin(pi * v) - 0.007 * v + ribs) * sin(a));
       },
       reflector,
     );
-    curve((t) => surface(-2.025 + 0.09 * t * t, s * (0.753 + 0.101 * t), -0.011), 0.0025, alloy);
+    // The bumper joint crosses the short bridge from the bonnet to the lamp.
+    const joint = headlight.getPoint(0.16);
+    curve(
+      (t) => surface(mix(bonnetJoint[0], joint.x, t), s * mix(bonnetJoint[1], joint.y, t), 0.0016),
+      0.0017,
+      black,
+    );
     reveal(radiator, s, 0.098);
     const bumper = (q, y, h = 0) => endPoint(front, s * q, y, h);
     // Two deep blades taper to the outer corner. A rounded leading edge
     // catches the studio strip light while the duct behind stays in shadow.
     for (const [q0, q1, y] of [
-      [0.44, 0.864, 0.282],
-      [0.448, 0.84, 0.244],
+      [0.44, 0.868, 0.296],
+      [0.448, 0.84, 0.259],
     ]) {
       patch(
         68,
@@ -2055,41 +2136,108 @@ function createBoxster(paint) {
         (u, v) => {
           const a = 2 * pi * v;
           const bow = sin(pi * u);
-          const reach = -0.012 + 0.014 * bow - 0.003 * u;
+          const reach = -0.006 + 0.011 * bow;
           const depth = 0.5 - 0.5 * cos(a);
           return bumper(
             mix(q0, q1, u),
-            y + 0.032 * u ** 1.65 + 0.005 * sin(a) + 0.004 * depth,
-            reach - 0.04 * depth,
+            y + 0.008 * u + 0.023 * u ** 3 + 0.0022 * sin(a) + 0.004 * depth,
+            reach - 0.022 * depth,
           );
         },
-        louvre,
+        intakeBlade,
       );
     }
-    // Taper the light strip into the inner corner of the radiator opening.
-    const runningLight = [
-      [0.495, 0.327],
-      [0.551, 0.354],
-      [0.648, 0.374],
-      [0.728, 0.395],
-      [0.809, 0.405],
-      [0.849, 0.394],
-      [0.853, 0.367],
-      [0.818, 0.356],
-      [0.679, 0.334],
-      [0.543, 0.321],
+    // Each station gives the lower and upper edges of the running light.
+    // Seat the reflectors behind one wraparound cover, including the thin inner tip.
+    const lensRows = [
+      [0.48, 0.336, 0.336],
+      [0.499, 0.335, 0.351],
+      [0.541, 0.338, 0.367],
+      [0.598, 0.341, 0.381],
+      [0.701, 0.349, 0.397],
+      [0.799, 0.362, 0.411],
+      [0.848, 0.372, 0.408],
+      [0.859, 0.377, 0.403],
+      [0.865, 0.39, 0.39],
     ];
-    inset(runningLight, (u, v) => bumper(u, v, -0.009), prism, black, 0.005);
-    inset(runningLight, (u, v) => bumper(u, v, -0.002), cover, chrome, 0.0018);
-    car.userData.lamps.push({ type: 'running', point: fitted(bumper(0.72, 0.362, 0.015)) });
-    for (const q of [0.599, 0.65, 0.701, 0.752, 0.803]) {
-      const y = 0.349 + (q - 0.6) * 0.151;
-      curve((t) => bumper(q + 0.015 * sin(t * 2 * pi), y + 0.012 * cos(t * 2 * pi), -0.006), 0.0014, chrome);
-      const lamp = oval(bumper(q, y, -0.005), [0.004, 0.007, 0.008], runningBulb);
-      lamp.rotation.y = -s * (0.45 + (q - 0.6) * 1.2);
+    const runningLight = lensRows
+      .map(([q, , top]) => [q, top])
+      .concat(
+        lensRows
+          .slice(1, -1)
+          .reverse()
+          .map(([q, bottom]) => [q, bottom]),
+      );
+    // Bring the housing over the rolled intake rim at each end.
+    const housing = (q, y, depth) => {
+      const seat = 0.003 + 0.009 * (1 - smooth(q, 0.53, 0.624) + smooth(q, 0.759, 0.825));
+      return bumper(q, y, seat - depth);
+    };
+    const runningPoint = (q, v, depth) => {
+      const [, bottom, top] = profile(lensRows, q);
+      return housing(q, mix(bottom, top, v), depth);
+    };
+    inset(
+      runningLight,
+      (u, v, r) => housing(u, v, mix(0.021, 0.006, smooth(r, 0.95, 1))),
+      black,
+      rubber,
+      0.003,
+    );
+    inset(runningLight, (u, v) => housing(u, v, 0.002), cover, chrome, 0.0018);
+    car.userData.lamps.push({ type: 'running', point: fitted(runningPoint(0.687, 0.5, -0.015)) });
+    // Slanted partitions separate two fluted end sections from the centre reflector.
+    const inner = (v) => 0.584 + 0.016 * v;
+    const outer = (v) => 0.774 + 0.009 * v;
+    for (const partition of [inner, outer])
+      curve(
+        (t) => {
+          const v = 0.055 + 0.89 * t;
+          return runningPoint(partition(v), v, 0.005);
+        },
+        0.0017,
+        trim,
+      );
+    for (const inside of [true, false]) {
+      patch(
+        96,
+        12,
+        (u, v) => {
+          const span = 0.064 + 0.872 * v;
+          const q = inside ? mix(0.486, inner(span), u) : mix(outer(span), 0.862, u);
+          const ribs = 0.002 * sin(24 * pi * u) + (inside ? 0 : 0.001 * cos(6 * pi * v));
+          const taper = smooth(inside ? u : 1 - u, 0, 0.22);
+          return runningPoint(q, span, 0.005 + taper * (0.003 + ribs + 0.003 * sin(pi * v)));
+        },
+        flutedSilver,
+      );
     }
-    curve((t) => bumper(0.52 + 0.305 * t, 0.324 + 0.035 * t ** 1.5, -0.003), 0.0017, light);
-    curve((t) => bumper(0.57 + 0.007 * t, 0.325 + 0.036 * t, -0.003), 0.002, trim);
+    const centreLens = (u, v, depth) => runningPoint(mix(inner(v), outer(v), u), v, depth);
+    for (let i = 0; i < 6; i++) {
+      patch(
+        12,
+        16,
+        (u, v) =>
+          centreLens(
+            (i + u) / 6,
+            0.09 + 0.84 * v,
+            0.006 + 0.009 * sin(pi * v) + 0.003 * sin(pi * u) + 0.001 * sin(4 * pi * v),
+          ),
+        flutedSilver,
+      );
+    }
+    patch(
+      48,
+      12,
+      (u, v) =>
+        centreLens(
+          0.5 + 0.32 * cos(pi * u),
+          0.58 + 0.075 * sin(pi * u) * sin(2 * pi * v),
+          0.008 + 0.003 * sin(pi * u) * cos(2 * pi * v),
+        ),
+      runningBulb,
+    );
+    curve((u) => runningPoint(0.494 + 0.36 * u, 0.128, 0.0048), 0.002, runningBulb);
     // Put the adjoining panel seam in the same space as the lens stations.
     const quarterSeam = [
       sidePoint(1.485, 0.685, s, 0.003),
