@@ -354,7 +354,7 @@ const views = {
   side: [0.257, 0.235, 1],
   rear: [1, 0.15, 0],
   top: [0, 1, 0.0001],
-  cabin: [0.58, 1.22, 1],
+  cabin: [1.18, 1.78, 0.94],
 };
 let roofOpen = false;
 function setRoof(open) {
@@ -520,9 +520,9 @@ function showView(name, keepDirection = false) {
     camera.fov = T.MathUtils.radToDeg(2 * Math.atan(443.5 / (2399 * frame.y)));
     camera.setViewOffset(camera.aspect, 1, 0, frame.lift / 2, camera.aspect, 1);
   } else {
-    controls.target.set(cabin ? 0.07 : 0, cabin ? 0.82 : 0.62, 0);
-    const width = cabin ? 2.42 : name === 'front' || name === 'rear' ? 3.76 : 5.15;
-    const height = cabin ? 2.42 : name === 'top' ? 6.16 : 3.92;
+    controls.target.set(cabin ? 0.061 : 0, cabin ? 0.82 : 0.62, 0);
+    const width = cabin ? 2.18 : name === 'front' || name === 'rear' ? 3.76 : 5.15;
+    const height = cabin ? 1.65 : name === 'top' ? 6.16 : 3.92;
     // Looking down the length of the car needs extra space for the near bumper.
     camera.fov = 29;
     camera.updateProjectionMatrix();
@@ -530,7 +530,7 @@ function showView(name, keepDirection = false) {
       Math.max(width / camera.aspect, height) / (2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2)));
   }
   camera.position.copy(controls.target).addScaledVector(direction.normalize(), distance);
-  controls.minDistance = 1.6;
+  controls.minDistance = cabin ? 1.04 : 1.6;
   controls.maxDistance = Math.max(16, distance * 2);
   controls.update();
   markView();

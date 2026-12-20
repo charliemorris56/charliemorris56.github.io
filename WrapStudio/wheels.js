@@ -105,13 +105,13 @@ function boxsterCrest(silver = false) {
   });
 }
 
-function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, material, black, chrome, red }) {
+function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, material, black, chrome }) {
   const T = THREE,
     { sin, cos, PI } = Math;
   const tau = PI * 2;
-  const silver = material(0xf7f8fa, 0.28, 0.19);
-  silver.envMapIntensity = 1.54;
-  const inside = material(0x4c4d50, 0.6, 0.3);
+  const silver = material(0xf8f8fa, 0.44, 0.22);
+  silver.envMapIntensity = 1.94;
+  const inside = material(0x66686c, 0.58, 0.32);
   const barrel = material(0x111214, 0.2, 0.73);
   barrel.envMapIntensity = 0.18;
   const edge = material(0xe7eaec, 0.66, 0.16);
@@ -179,10 +179,10 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
     const p = geo.attributes.position,
       n = geo.attributes.normal;
     const depth = (r) =>
-      0.057 +
-      0.024 * T.MathUtils.smoothstep(r, 0.039, 0.128) -
-      0.006 * T.MathUtils.smoothstep(r, 0.146, 0.237) +
-      0.003 * T.MathUtils.smoothstep(r, 0.232, 0.249);
+      0.06 +
+      0.023 * T.MathUtils.smoothstep(r, 0.039, 0.125) -
+      0.013 * T.MathUtils.smoothstep(r, 0.146, 0.237) +
+      0.006 * T.MathUtils.smoothstep(r, 0.231, 0.249);
     const normal = new T.Vector3();
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i),
@@ -204,17 +204,17 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
       obj.position.z = z;
       return obj;
     }
-    cap(0.037, 0.0375, 0.084, 0.006, inside);
-    cap(0.035, 0.035, 0.087, 0.005, silver);
+    cap(0.037, 0.0375, 0.086, 0.006, inside);
+    cap(0.035, 0.035, 0.09, 0.005, silver);
     const badge = mesh(new T.PlaneGeometry(0.039, 0.051), boxsterCrest(true), result);
-    badge.position.z = 0.0909;
+    badge.position.z = 0.093;
     for (const [x, y] of points) {
       const socket = cap(0.0146, 0.0146, 0.053, 0.024, cavity, 26);
       socket.position.set(x, y, 0.053);
-      const bolt = cap(0.0093, 0.01, 0.073, 0.015, fastener, 6);
-      bolt.position.set(x, y, 0.073);
-      const head = cap(0.007, 0.0093, 0.081, 0.002, silver, 6);
-      head.position.set(x, y, 0.081);
+      const bolt = cap(0.0093, 0.01, 0.076, 0.015, fastener, 6);
+      bolt.position.set(x, y, 0.076);
+      const head = cap(0.007, 0.0093, 0.084, 0.002, silver, 6);
+      head.position.set(x, y, 0.084);
     }
     const valve = cap(0.0043, 0.005, 0, 0.022, black, 16);
     valve.rotation.x = 0.29;
@@ -268,7 +268,13 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
         c.lineTo(2048, y);
         c.stroke();
       }
-      c.fillStyle = '#ababab';
+      // Raised sidewall markings sit between the bead and the tread ribs.
+      for (let x = 0; x < 2048; x += 4) {
+        if (Math.abs((x % 512) - 256) < 161) continue;
+        c.fillStyle = '#909090';
+        c.fillRect(x, 30, 1.7, shoulder - 62);
+      }
+      c.fillStyle = '#bcbcbc';
       c.font = 'bold 24px Arial';
       c.textAlign = 'center';
       for (let i = 0; i < 4; i++) {
@@ -295,14 +301,14 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
       }
       c.restore();
     }
-    const mat = material(0x383a3f, 0.025, 0.69);
-    mat.envMapIntensity = 0.56;
+    const mat = material(0x49494a, 0.02, 0.73);
+    mat.envMapIntensity = 0.68;
     const map = new T.CanvasTexture(tile);
     map.wrapS = T.RepeatWrapping;
     mat.map = map;
     mat.bumpMap = map;
     map.anisotropy = 4;
-    mat.bumpScale = 0.005;
+    mat.bumpScale = 0.0035;
     return mat;
   }
 
@@ -314,7 +320,7 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
     c.fillStyle = '#454647';
     c.fillRect(-384, -384, 768, 768);
     for (let r = 212; r < 384; r++) {
-      const g = 143 + Math.round(9 * sin(r * 2.2) + 6 * cos(r * 0.33));
+      const g = 171 + Math.round(9 * sin(r * 2.2) + 6 * cos(r * 0.33));
       c.strokeStyle = 'rgb(' + g + ',' + g + ',' + (g + 1) + ')';
       c.lineWidth = 1.8;
       c.beginPath();
@@ -333,12 +339,14 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
         c.fill();
       }
     }
-    const mat = material(0xd1ceca, 0.52, 0.41);
+    const mat = material(0xd9d6cd, 0.6, 0.38);
     mat.map = new T.CanvasTexture(tile);
     mat.map.colorSpace = T.SRGBColorSpace;
     return mat;
   }
   const rotor = brakeRotor();
+  const enamel = material(0xf8191b, 0.19, 0.21);
+  enamel.emissive.setHex(0x540203);
   const calliper = new T.Shape();
   calliper.moveTo(-0.033, -0.049);
   calliper.bezierCurveTo(-0.029, -0.082, 0.019, -0.105, 0.033, -0.078);
@@ -409,9 +417,33 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
         0.65 * T.MathUtils.smoothstep(-position.getZ(i), 0.12, radius) -
         0.59 * T.MathUtils.smoothstep(position.getZ(i), 0.24, radius);
       occlusion.setXYZ(i, shade, shade, shade);
-      // Gradually flatten the contact patch without moving the axle centre.
+      // Blend the contact patch into the circular profile with matching
+      // slopes. Spread the loaded sidewalls slightly above the ground.
       const h = radius - position.getZ(i);
-      if (h < 0.013) position.setZ(i, radius - Math.max(0, h * 2 - 0.013));
+      const contact = 0.023;
+      if (h < contact) {
+        const u = h / contact;
+        position.setZ(i, radius - h * u * (2 - u));
+      }
+      const load = 1 - T.MathUtils.smoothstep(h, 0.018, 0.103);
+      const lateral = position.getY(i);
+      const shoulder = T.MathUtils.smoothstep(Math.abs(lateral), 0.083, 0.118);
+      position.setY(i, lateral + Math.sign(lateral) * load * shoulder * 0.004);
+    }
+    tyre.computeVertexNormals();
+    // The lathe duplicates its first meridian at the UV seam. Smooth it
+    // after reshaping the bottom of the tyre.
+    const { normal } = tyre.attributes;
+    const seam = new T.Vector3(),
+      other = new T.Vector3(),
+      last = position.count - profile.length;
+    for (let i = 0; i < profile.length; i++) {
+      seam
+        .fromBufferAttribute(normal, i)
+        .add(other.fromBufferAttribute(normal, last + i))
+        .normalize();
+      normal.setXYZ(i, seam.x, seam.y, seam.z);
+      normal.setXYZ(last + i, seam.x, seam.y, seam.z);
     }
     const size = Math.round(axle.tyreWidth * 1000) + ' / 35  ZR 19';
     tyre.setAttribute('color', occlusion);
@@ -444,8 +476,8 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
         [0.254, 0.111],
         [0.252, 0.115],
         [0.249, 0.116],
-        [0.245, 0.114],
-        [0.243, 0.109],
+        [0.244, 0.114],
+        [0.242, 0.099],
       ],
       edge,
     );
@@ -475,31 +507,31 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
       return obj;
     }
     plate(0.226, -0.085, cavity);
-    plate(axle.discRadius, 0.039, rotor);
-    plate(0.082, 0.041, barrel);
+    plate(axle.discRadius, 0.024, rotor);
+    plate(0.082, 0.026, barrel);
     const side = x < 0 ? 1 : -1;
-    const caliper = mesh(caliperShape, red, group);
-    caliper.position.set(side * (axle.discRadius - 0.023), 0.016, 0.041);
+    const caliper = mesh(caliperShape, enamel, group);
+    caliper.position.set(side * (axle.discRadius - 0.023), 0.016, 0.026);
     caliper.rotation.z = side > 0 ? 0.12 : PI - 0.12;
     // Raised piston housings, a centre bridge and exposed retaining hardware.
     for (const dir of [-1, 1]) {
-      const piston = mesh(new T.CylinderGeometry(0.024, 0.026, 0.018, 32), red, caliper);
+      const piston = mesh(new T.CylinderGeometry(0.021, 0.025, 0.016, 32), enamel, caliper);
       piston.rotation.x = PI / 2;
-      piston.position.set(0.012, dir * 0.052, 0.014);
+      piston.position.set(0.009, dir * 0.051, 0.019);
       const pin = mesh(new T.CylinderGeometry(0.004, 0.005, 0.005, 12), chrome, caliper);
       pin.rotation.x = PI / 2;
-      pin.position.set(0.012, dir * 0.067, 0.024);
+      pin.position.set(0.009, dir * 0.063, 0.028);
     }
-    const bridge = mesh(new T.BoxGeometry(0.034, 0.104, 0.012), red, caliper);
-    bridge.position.z = 0.019;
+    const bridge = mesh(new T.BoxGeometry(0.03, 0.115, 0.014), enamel, caliper);
+    bridge.position.z = 0.021;
     const lettering = mesh(new T.PlaneGeometry(0.105, 0.018), caliperInk, group);
     lettering.position.copy(caliper.position);
-    lettering.position.z = 0.0666;
+    lettering.position.z = caliper.position.z + 0.0286;
     lettering.rotation.z = caliper.rotation.z + PI / 2;
     const rim = face.clone();
     // The casting rotates independently of the fixed calliper and lettering.
     rim.rotation.z = leftAngle;
-    rim.scale.set(1.032, 1.032, 1);
+
     group.position.set(x, radius, axle.track / 2);
     group.scale.z = axle.tyreWidth / 0.238;
     car.add(group);
@@ -508,6 +540,20 @@ function createWheels({ car, axles, axleInfo, tyreRadius, rimRadius, mesh, mater
     const oppositeRim = rim.clone();
     oppositeRim.rotation.z = rightAngle;
     opposite.add(oppositeRim);
+    // Reflect the assembly across the car, keeping the writing on the
+    // centre cap, tyre and calliper readable from the opposite side.
+    opposite.traverse((part) => {
+      if (!part.isMesh || !part.material.map) return;
+      if (part.material === rubber) {
+        const mirrored = rubber.clone();
+        const map = rubber.map.clone();
+        map.repeat.x = -1;
+        mirrored.map = mirrored.bumpMap = map;
+        part.material = mirrored;
+      } else if (part.geometry.type === 'PlaneGeometry') {
+        part.scale.x *= -1;
+      }
+    });
     opposite.scale.z *= -1;
     opposite.position.z *= -1;
     car.add(opposite);
