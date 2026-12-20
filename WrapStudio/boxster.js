@@ -1197,15 +1197,22 @@ function createBoxster(paint) {
   const screen = patch(120, 52, wind, windscreen);
   // Recess the ceramic border behind the glass to avoid a coplanar seam.
   const frit = (u, v) => wind(u, v).add(V(0.002, -0.003, 0));
-  patch(96, 4, (u, v) => frit(u, 0.041 * v), black);
-  patch(96, 6, (u, v) => frit(u, 1 - 0.052 * v), black);
-  // Turn the ends of the lower windscreen seal into the pillars.
-  line(
-    samples(128, (t) => {
-      const end = 1 - smooth(Math.min(t, 1 - t), 0, 0.042);
-      return wind(t, 0).add(V(0.013 * end, 0.006 * end, 0));
-    }),
-    0.014,
+  // The bonded lower border flares up around both corners.
+  const fritCorner = (u) => {
+    const edge = 1 - clamp((Math.min(u, 1 - u) - 0.031) / 0.091);
+    return 1 - Math.sqrt(1 - edge * edge);
+  };
+  patch(196, 8, (u, v) => frit(u, v * (0.092 + 0.012 * (2 * u - 1) ** 2 + 0.14 * fritCorner(u))), black);
+  patch(184, 6, (u, v) => frit(u, 1 - v * (0.055 + 0.118 * fritCorner(u))), black);
+  // A low moulded seal rolls over the bottom edge of the windscreen.
+  patch(
+    148,
+    24,
+    (u, v) => {
+      const a = 2 * pi * v,
+        end = 1 - smooth(Math.min(u, 1 - u), 0, 0.04);
+      return wind(u, 0).add(V(0.013 * end + 0.014 * cos(a), 0.005 * end + 0.007 * sin(a), 0));
+    },
     black,
   );
   // Use the same flattened cross-section for the painted header, its
@@ -1419,7 +1426,7 @@ function createBoxster(paint) {
       paint,
     );
     pillars.push(aPillar, corner);
-    patch(56, 4, (t, v) => frit(edge - s * 0.019 * v, t), black);
+    patch(56, 4, (t, v) => frit(edge - s * 0.031 * v, t), black);
     // Continue the inner weatherstrip around the bend to the header.
     const channel = samples(44, (t) => wind(edge, t * (1 - bendV)).add(V(0.009, -0.008, s * 0.01)));
     for (let j = 1; j <= 16; j++) {
@@ -1632,44 +1639,124 @@ function createBoxster(paint) {
     screen.material = open ? clearGlass : windscreen;
   };
   car.userData.setRoofOpen(false);
-  // Parked wipers. Work in windscreen coordinates so the lip follows the
-  // curved glass, with the sprung spine and pivot arm above the rubber.
-  for (const [pivot, start, span, rise] of [
-    [0.062, 0.073, 0.436, 0.063],
-    [0.472, 0.512, 0.411, 0.032],
-  ]) {
-    const onScreen = (u, v, h) => wind(u, v).add(V(-0.64 * h, 0.77 * h, 0));
-    const sweep = (t) => rise + 0.018 * Math.sin(pi * t) + 0.012 * (1 - t) ** 3;
-    const blade = (t, offset, h) => onScreen(start + span * t, sweep(t) + offset, h);
-    patch(84, 12, (t, v) => blade(t, 0.004 * sin(2 * pi * v), 0.004 + 0.004 * cos(2 * pi * v)), rubber);
-    patch(
-      84,
-      16,
+  // Tie the scuttle into the rear corners of the bonnet. Follow the
+  // painted surface until the return rises to meet the screen.
+  const screenWidth = 2 * wind(1, 0).z;
+  function scuttle(u, v) {
+    const q = 2 * u - 1;
+    const x = -0.97 + 0.098 * q * q + 0.106 * q ** 8;
+    const lip = surface(x, 0.743 * q, 0.002);
+    const foot = wind(0.5 + lip.z / screenWidth, 0.039 * smooth(Math.abs(q), 0.765, 1));
+    const p = lip.clone().lerp(foot, v);
+    const base = surface(p.x, 0.743 * q);
+    p.y = Math.max(base.y + 0.002, p.y) + 0.0015 * sin(pi * v);
+    return p;
+  }
+  patch(156, 16, scuttle, rubber);
+  line(
+    samples(96, (t) => scuttle(t, 0)),
+    0.0027,
+    black,
+  );
+  // A rubber wiping edge and a sprung spine follow the screen in three
+  // dimensions. Offset along the local surface normal, including at the
+  // outer ends where the glass bends around the pillars.
+  const wiperFinish = material(0x17181b, 0.39, 0.37);
+  function aboveScreen(u, v, h) {
+    const across = wind(u + 0.0001, v).sub(wind(u - 0.0001, v));
+    const up = wind(u, v + 0.0001).sub(wind(u, v - 0.0001));
+    return wind(u, v).addScaledVector(across.cross(up).normalize(), h);
+  }
+  // Round the ends of a pressed steel section as well as its edges.
+  function pressed(nx, point) {
+    return patch(
+      nx,
+      20,
       (t, v) => {
-        const bulge = 0.55 + 0.45 * sin(pi * t);
-        return blade(t, 0.011 * bulge * sin(2 * pi * v), 0.008 + bulge * (0.004 + 0.005 * cos(2 * pi * v)));
+        const taper = Math.sqrt(1 - (1 - clamp(Math.min(t, 1 - t) * nx * 0.9)) ** 2);
+        return point(t, roundedSection(sin(2 * pi * v)) * taper, roundedSection(cos(2 * pi * v)) * taper);
+      },
+      wiperFinish,
+    );
+  }
+  for (const [pivot, start, span, rise, tilt] of [
+    // Driver and passenger sides, as viewed from the front.
+    [0.115, 0.145, 0.404, 0.063, -0.025],
+    [0.526, 0.591, 0.363, 0.057, -0.02],
+  ]) {
+    const sweep = (t) => rise + 0.019 * sin(pi * t) + tilt * (1 - t) ** 2;
+    const blade = (t, offset, h) => aboveScreen(start + span * t, sweep(t) + offset, h);
+    const contact = (t, v) => blade(t, 0.0035 * sin(2 * pi * v), 0.003 + 0.003 * cos(2 * pi * v));
+    patch(88, 12, contact, rubber);
+    pressed(88, (t, w, h) => {
+      const spring = 0.63 + 0.37 * sin(pi * t);
+      return blade(t, 0.011 * w * spring, 0.006 + (0.004 + 0.005 * h) * spring);
+    });
+    for (const end of [0, 1]) {
+      pressed(16, (u, w, h) =>
+        blade(end + (1 - 2 * end) * (0.022 * u - 0.003), 0.009 * w, 0.007 + 0.0055 * h),
+      );
+    }
+    // A shallow carrier flexes above the blade with clips on either side.
+    pressed(56, (u, w, h) => {
+      const t = 0.204 + 0.552 * u;
+      return blade(t, 0.0075 * w, 0.012 + 0.012 * sin(pi * u) + 0.0022 * h);
+    });
+    for (const t of [0.214, 0.746]) {
+      pressed(16, (u, w, h) => blade(t + 0.027 * (u - 0.5), 0.012 * w, 0.011 + 0.005 * h));
+    }
+    pressed(28, (u, w, h) => blade(0.48 + 0.097 * (u - 0.5), 0.015 * w, 0.023 + 0.009 * h));
+    const hub = scuttle(pivot, 0.4);
+    // The spindle rises out of the scuttle under a stepped rubber boot.
+    patch(
+      44,
+      16,
+      (u, v) => {
+        const r = (0.015 - 0.002 * smooth(v, 0.42, 0.6)) * (1 - smooth(v, 0.88, 1));
+        return hub.clone().add(V(r * cos(2 * pi * u) - 0.003 * v, 0.027 * v - 0.005, r * sin(2 * pi * u)));
+      },
+      rubber,
+    );
+    const joint = blade(0.48, -0.002, 0.029);
+    const root = hub.clone().add(V(-0.004, 0.016, 0));
+    const arm = (t) => {
+      const point = root.clone().lerp(joint, t);
+      point.x -= 0.012 * sin(pi * t);
+      point.y += 0.015 * sin(pi * t);
+      return point;
+    };
+    const axis = joint.clone().sub(root).normalize();
+    const cross = V(-0.63, 0.78, 0).cross(axis).normalize();
+    const normal = axis.clone().cross(cross);
+    function armPoint(t, w, h) {
+      return arm(t).addScaledVector(cross, w).addScaledVector(normal, h);
+    }
+    pressed(28, (t, w, h) => armPoint(-0.038 + 0.307 * t, w * (0.014 - 0.005 * t), 0.008 * h));
+    pressed(52, (t, w, h) => armPoint(0.238 + 0.776 * t, w * (0.007 - 0.003 * t), 0.003 * h));
+    pressed(16, (t, w, h) => armPoint(0.221 + 0.054 * t, 0.01 * w, 0.009 * h));
+    // Circular cap over the pivot bolt and the transverse hinge pin.
+    patch(
+      32,
+      10,
+      (u, v) => {
+        const r = 0.009 * (1 - smooth(v, 0.68, 1));
+        return armPoint(0.024, 0, 0.007 + v * 0.003)
+          .addScaledVector(axis, r * cos(2 * pi * u))
+          .addScaledVector(cross, r * sin(2 * pi * u));
       },
       black,
     );
-    const hub = onScreen(pivot, 0.004, 0.012);
-    oval(hub, [0.017, 0.012, 0.017], rubber);
-    const joint = blade(0.48, 0, 0.018);
-    oval(joint, [0.0085, 0.0085, 0.025], trim);
     patch(
-      48,
-      16,
-      (t, v) => {
-        const u = mix(pivot, start + span * 0.48, t);
-        const lift = 0.8 * t + 0.2 * smooth(t, 0.18, 0.8);
-        const w = 1 - 0.48 * t;
-        const section = (x) => Math.sign(x) * Math.abs(x) ** 0.52;
-        return onScreen(
-          u,
-          mix(0.004, sweep(0.48), lift) + 0.012 * w * section(sin(2 * pi * v)),
-          0.017 + 0.005 * w * section(cos(2 * pi * v)) + 0.007 * sin(pi * t),
+      24,
+      12,
+      (u, v) => {
+        const r = 0.004 * Math.min(1, 12 * v, 12 * (1 - v));
+        return armPoint(0.248, 0.023 * (v - 0.5), r * sin(2 * pi * u)).addScaledVector(
+          axis,
+          r * cos(2 * pi * u),
         );
       },
-      black,
+      trim,
     );
   }
   // A closed outline with concentric inset rings follows the curvature of each panel.
