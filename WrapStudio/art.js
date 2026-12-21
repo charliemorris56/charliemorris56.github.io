@@ -161,9 +161,12 @@ function alpineWrap(dark, width = 260, dusk = false) {
     fade.addColorStop(0, base);
     fade.addColorStop(0.04, dark ? '#0000' : '#fff0');
     fade.addColorStop(0.96, dark ? '#0000' : '#fff0');
+    // Finish the fade over solid paint before the last crop. Cover the extra
+    // pixel of overlap too, so it cannot print a line below the tail lights.
+    fade.addColorStop(0.998, base);
     fade.addColorStop(1, base);
     c.fillStyle = fade;
-    c.fillRect(-1930, top, 3890, height);
+    c.fillRect(-1930, top, 3894, height);
   }
 
   function forest(x, w, h, bottom = 208) {

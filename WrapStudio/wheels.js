@@ -1,4 +1,12 @@
 // Shared enamel badges, wheel castings, brakes and tyres for the 987.2.
+// Use the same shield for the enamel artwork and the raised bonnet badge.
+function boxsterCrestOutline(c) {
+  c.moveTo(8, 31);
+  c.quadraticCurveTo(192, -12, 376, 31);
+  c.bezierCurveTo(368, 248, 393, 395, 192, 501);
+  c.bezierCurveTo(-9, 395, 16, 248, 8, 31);
+}
+
 function boxsterCrest(silver = false) {
   const tile = document.createElement('canvas');
   tile.width = 384;
@@ -15,10 +23,7 @@ function boxsterCrest(silver = false) {
   const black = '#19130b';
   function shield() {
     c.beginPath();
-    c.moveTo(8, 31);
-    c.quadraticCurveTo(192, -12, 376, 31);
-    c.bezierCurveTo(368, 248, 393, 395, 192, 501);
-    c.bezierCurveTo(-9, 395, 16, 248, 8, 31);
+    boxsterCrestOutline(c);
     c.closePath();
   }
   shield();
