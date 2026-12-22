@@ -184,17 +184,19 @@ function streetScene() {
   }
   const halos = [];
   function attachLamps(lamps) {
-    for (const { type, point } of lamps) {
+    for (const { type, point, emitters = [point] } of lamps) {
       const light = (...params) => {
-        const source = bloom(lights, point, ...params);
-        halos.push({ source, type, opacity: source.material.opacity });
+        for (const origin of emitters) {
+          const source = bloom(lights, origin, ...params);
+          halos.push({ source, type, opacity: source.material.opacity });
+        }
       };
       if (type === 'beam') {
         light(0xadd6ff, 0.89, 0.89, 0.87);
         light(0xd9edff, 1.12, 0.122, 0.43);
       }
       if (type === 'running') light(0x91c9ff, 0.62, 0.22, 0.53);
-      if (type === 'tail') light(0xff200d, 0.98, 0.63, 0.67);
+      if (type === 'tail') light(0xff1d0a, 0.48, 0.34, 0.27);
     }
   }
   const pole = new THREE.MeshBasicMaterial({ color: 0x0c101a });
