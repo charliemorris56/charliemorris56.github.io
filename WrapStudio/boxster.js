@@ -2792,8 +2792,11 @@ function createBoxster(paint) {
     // own narrow internal reflector seam.
     const reverse = (u, v) => {
       const t = 0.018 + 0.784 * u + 0.019 * (2 * v - 1) ** 6 * (1 - u);
-      const bottom = 0.938 - 0.036 * u - 0.11 * u ** 6;
-      const bandWidth = (0.196 + 0.142 * u + 0.038 * u * u) * (1 - u ** 6.3);
+      // Follow the shallow lower reflector edge through the middle of the
+      // lamp, then turn up into the wing as the clear lens tapers away.
+      const outer = smooth(u, 0.37, 0.91);
+      const bottom = 0.923 - 0.026 * u - 0.081 * u ** 6 + 0.061 * outer - 0.016 * (1 - smooth(u, 0, 0.24));
+      const bandWidth = (0.207 + 0.048 * u + 0.064 * u * u) * (1 - u ** 6.3);
       return tail(t, bottom - (1 - v) * bandWidth, 0.00165 + 0.00045 * sin(pi * v) * (1 - u ** 6));
     };
     patch(128, 20, reverse, reverseLens);
